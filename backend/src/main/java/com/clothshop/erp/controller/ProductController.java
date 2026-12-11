@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -80,10 +81,11 @@ public class ProductController {
 
     @PutMapping("/variants/{id}/stock")
     @Transactional
-    public ResponseEntity<ProductVariant> updateVariantStock(@PathVariable Long id, @RequestParam Integer quantityChange) {
+    public ResponseEntity<ProductVariant> updateVariantStock(@PathVariable Long id, @RequestParam BigDecimal quantityChange) {
         return variantRepository.findById(id).map(variant -> {
-            variant.setStock(Math.max(0, variant.getStock() + quantityChange));
-            if (quantityChange > 0) {
+            BigDecimal currentStock = variant.getStock() != null ? variant.getStock() : BigDecimal.ZERO;
+            variant.setStock(currentStock.add(quantityChange).max(BigDecimal.ZERO));
+            if (quantityChange.compareTo(BigDecimal.ZERO) > 0) {
                 variant.setLastReceivedAt(LocalDateTime.now());
             }
             return ResponseEntity.ok(variantRepository.save(variant));

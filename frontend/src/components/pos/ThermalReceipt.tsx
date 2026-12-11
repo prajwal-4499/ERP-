@@ -11,7 +11,7 @@ import {
   getMarathiWhatsAppMessage,
   shareBillOnWhatsApp,
 } from '../../utils/whatsappShare';
-import { Download, QrCode, MessageSquare } from 'lucide-react';
+import { Download, QrCode, MessageSquare, X } from 'lucide-react';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 
 interface ThermalReceiptProps {
@@ -38,6 +38,7 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
 
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [isDownloading, setIsDownloading] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -55,7 +56,7 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
       await downloadInvoicePdf(invoice, activeStore, printerRole, operatorName);
     } catch (e) {
       console.error(e);
-      alert('Error downloading bill');
+      setStatusNotice({ type: 'error', text: 'Error downloading bill PDF. Please try again.' });
     } finally {
       setIsDownloading(false);
     }
@@ -71,7 +72,8 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
             silent: true,
           });
           if (res.success) {
-            alert('Receipt sent silently to ESC/POS thermal printer.');
+            setStatusNotice({ type: 'success', text: 'Receipt sent silently to ESC/POS thermal printer.' });
+            setTimeout(() => setStatusNotice(null), 3500);
             return;
           }
         } catch (e) {
@@ -263,6 +265,24 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({
 
         {/* Buttons */}
         <div className="flex flex-col gap-2 pt-2 border-t border-slate-800">
+          {statusNotice && (
+            <div
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between border ${
+                statusNotice.type === 'error'
+                  ? 'bg-rose-950/90 text-rose-200 border-rose-700'
+                  : 'bg-emerald-950/90 text-emerald-200 border-emerald-700'
+              }`}
+            >
+              <span>{statusNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setStatusNotice(null)}
+                className="p-0.5 hover:opacity-75"
+              >
+                <X className="w-3 h-3" strokeWidth={1.75} />
+              </button>
+            </div>
+          )}
           {/* WhatsApp Action Row */}
           <div className="flex gap-2">
             <button

@@ -20,6 +20,8 @@ import {
   Clock,
   Timer,
   Flame,
+  X,
+  AlertCircle,
 } from 'lucide-react';
 import { ProductVariant, Supplier, PurchaseOrder, PurchaseOrderItem, SupplierBill, SupplierBillItem } from '../../types';
 import { api } from '../../services/api';
@@ -50,6 +52,8 @@ export const InventoryPage: React.FC = () => {
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [targetBranch, setTargetBranch] = useState('Mall Outlet Branch - Forum South');
   const [transferQty, setTransferQty] = useState<number>(2);
+  const [inventoryNotice, setInventoryNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Suppliers, POs, and Purchase Bills
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -169,10 +173,11 @@ export const InventoryPage: React.FC = () => {
   const handleTransferSubmit = () => {
     if (!selectedVariant) return;
     if (selectedVariant.stock < transferQty) {
-      alert('Insufficient stock to transfer.');
+      setModalError('Insufficient stock available for this transfer quantity.');
       return;
     }
-    selectedVariant.stock -= transferQty;
+    setModalError(null);
+    selectedVariant.stock = Number((selectedVariant.stock - transferQty).toFixed(2));
     api.addAuditLog(
       'STOCK_TRANSFER',
       'INVENTORY',
@@ -180,6 +185,8 @@ export const InventoryPage: React.FC = () => {
       `Dispatched ${transferQty} qty to branch: ${targetBranch}`
     );
     setTransferModalOpen(false);
+    setInventoryNotice({ type: 'success', text: `Dispatched ${transferQty} units of ${selectedVariant.articleName} to ${targetBranch}.` });
+    setTimeout(() => setInventoryNotice(null), 4000);
   };
 
   // Add Item to PO Line Items
@@ -204,9 +211,10 @@ export const InventoryPage: React.FC = () => {
   const handleCreatePOSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (poLineItems.length === 0) {
-      alert('Please add at least one line item to the Purchase Order.');
+      setModalError('Please add at least one line item to the Purchase Order.');
       return;
     }
+    setModalError(null);
 
     const subtotal = poLineItems.reduce((sum, it) => sum + it.orderedQty * it.unitCost, 0);
     const taxAmount = poLineItems.reduce((sum, it) => sum + (it.orderedQty * it.unitCost * it.taxRate) / 100, 0);
@@ -290,13 +298,14 @@ export const InventoryPage: React.FC = () => {
   const handleCreateBillSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (billLineItems.length === 0) {
-      alert('Please add at least one line item to inward stock.');
+      setModalError('Please add at least one line item to inward stock.');
       return;
     }
     if (!billInvoiceNo.trim()) {
-      alert('Please enter Supplier Bill / Invoice Number.');
+      setModalError('Please enter Supplier Bill / Invoice Number.');
       return;
     }
+    setModalError(null);
 
     const taxableAmount = billLineItems.reduce((sum, it) => sum + it.quantity * it.costPrice, 0);
     const gstAmount = billLineItems.reduce((sum, it) => sum + (it.quantity * it.costPrice * it.taxRate) / 100, 0);
@@ -337,7 +346,8 @@ export const InventoryPage: React.FC = () => {
     setBillPaidAmount(0);
     setCreateBillModalOpen(false);
     loadAllData();
-    alert('Purchase Bill created successfully! Stock has been updated automatically.');
+    setInventoryNotice({ type: 'success', text: 'Purchase Bill created and stock updated automatically.' });
+    setTimeout(() => setInventoryNotice(null), 4000);
   };
 
   const lowStockCount = variants.filter((v) => v.stock <= v.reorderLevel).length;
@@ -362,7 +372,7 @@ export const InventoryPage: React.FC = () => {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
-            onClick={() => setCreatePOModalOpen(true)}
+            onClick={() => { setModalError(null); setCreatePOModalOpen(true); }}
             className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -371,7 +381,7 @@ export const InventoryPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setCreateBillModalOpen(true)}
+            onClick={() => { setModalError(null); setCreateBillModalOpen(true); }}
             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -379,6 +389,27 @@ export const InventoryPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {inventoryNotice && (
+        <div
+          className={`px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between ${
+            inventoryNotice.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-700'
+              : inventoryNotice.type === 'info'
+              ? 'bg-blue-50 border-blue-200 text-blue-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <span>{inventoryNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setInventoryNotice(null)}
+            className="p-0.5 hover:opacity-75"
+          >
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
 
       {/* Tabs: Stock Catalog vs Purchase Orders vs Purchase Bills */}
       <div className="flex items-center gap-2 border-b border-gray-200 pb-2">
@@ -710,8 +741,11 @@ export const InventoryPage: React.FC = () => {
                 <tbody className="divide-y divide-gray-100">
                   {agingVariants.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="p-8 text-center text-gray-400">
-                        🎉 Great news! No inventory items currently qualify as aging ({agingDays}+ days unsold).
+                      <td colSpan={10} className="p-8 text-center text-gray-500">
+                        <div className="inline-flex items-center gap-2 font-medium">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
+                          <span>No inventory items currently qualify as aging ({agingDays}+ days unsold).</span>
+                        </div>
                       </td>
                     </tr>
                   ) : (
@@ -866,7 +900,10 @@ export const InventoryPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => {
-                              alert(`PO #${po.poNumber}\nSupplier: ${po.supplierName}\nItems: ${po.items.length}\nTotal: ₹${po.grandTotal}`);
+                              setInventoryNotice({
+                                type: 'info',
+                                text: `PO #${po.poNumber} | Supplier: ${po.supplierName} | Items: ${po.items.length} | Total: ₹${po.grandTotal.toLocaleString('en-IN')}`,
+                              });
                             }}
                             className="p-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700"
                             title="View Details"
@@ -977,12 +1014,19 @@ export const InventoryPage: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setCreatePOModalOpen(false)}
-                className="text-gray-400 hover:text-gray-600"
+                onClick={() => { setModalError(null); setCreatePOModalOpen(false); }}
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
+
+            {modalError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.75} />
+                <span>{modalError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleCreatePOSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -1176,12 +1220,19 @@ export const InventoryPage: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setCreateBillModalOpen(false)}
-                className="text-gray-400 hover:text-gray-600"
+                onClick={() => { setModalError(null); setCreateBillModalOpen(false); }}
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
+
+            {modalError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.75} />
+                <span>{modalError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleCreateBillSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
@@ -1240,8 +1291,9 @@ export const InventoryPage: React.FC = () => {
                   <span className="font-bold text-xs text-gray-800 uppercase tracking-wide">
                     Inward Stock Items ({billLineItems.length})
                   </span>
-                  <span className="text-[11px] text-emerald-700 font-bold">
-                    ✓ Stock automatically increases upon saving
+                  <span className="text-[11px] text-emerald-700 font-bold inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Stock automatically increases upon saving</span>
                   </span>
                 </div>
 
@@ -1429,9 +1481,9 @@ export const InventoryPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setViewBill(null)}
-                className="text-gray-400 hover:text-gray-700 text-xs font-bold"
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -1572,6 +1624,13 @@ export const InventoryPage: React.FC = () => {
             <p className="text-xs text-gray-500">
               Dispatch <strong>{selectedVariant.articleName}</strong> to another retail branch
             </p>
+
+            {modalError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.75} />
+                <span>{modalError}</span>
+              </div>
+            )}
 
             <div className="space-y-3 text-xs">
               <div>

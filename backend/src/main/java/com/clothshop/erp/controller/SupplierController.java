@@ -51,8 +51,15 @@ public class SupplierController {
 
     @PostMapping
     @Transactional
-    public Supplier createSupplier(@RequestBody Supplier supplier) {
-        return supplierRepository.save(supplier);
+    public ResponseEntity<?> createSupplier(@RequestBody Supplier supplier) {
+        if (supplier == null || supplier.getName() == null || supplier.getName().trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Supplier name is required"));
+        }
+        supplier.setName(supplier.getName().trim());
+        if (supplier.getOutstandingPayable() == null) {
+            supplier.setOutstandingPayable(BigDecimal.ZERO);
+        }
+        return ResponseEntity.ok(supplierRepository.save(supplier));
     }
 
     @GetMapping("/bills")
@@ -63,9 +70,23 @@ public class SupplierController {
     @PostMapping("/bills")
     @Transactional
     public ResponseEntity<?> createBill(@RequestBody SupplierBill bill) {
+        if (bill == null || bill.getSupplierId() == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Supplier ID is required"));
+        }
+        if (bill.getSupplierInvoiceNo() == null || bill.getSupplierInvoiceNo().trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Supplier invoice number is required"));
+        }
+        if (bill.getAmount() == null || bill.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Bill amount must be greater than zero"));
+        }
+        if (bill.getPaidAmount() == null) {
+            bill.setPaidAmount(BigDecimal.ZERO);
+        } else if (bill.getPaidAmount().compareTo(BigDecimal.ZERO) < 0) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Paid amount cannot be negative"));
+        }
         Supplier supplier = supplierRepository.findById(bill.getSupplierId()).orElse(null);
         if (supplier == null) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Supplier not found"));
+            return ResponseEntity.status(404).body(Map.of("error", "Supplier not found"));
         }
 
         SupplierBill saved = billRepository.save(bill);
@@ -122,13 +143,28 @@ public class SupplierController {
     @PostMapping("/{id}/transactions")
     @Transactional
     public ResponseEntity<?> addTransaction(@PathVariable Long id, @RequestBody Map<String, Object> payload) {
+        if (payload == null || payload.get("amount") == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Transaction amount is required"));
+        }
+        BigDecimal amount;
+        try {
+            amount = new BigDecimal(payload.get("amount").toString());
+        } catch (NumberFormatException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid transaction amount"));
+        }
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Transaction amount must be greater than zero"));
+        }
         return supplierRepository.findById(id).map(supplier -> {
-            String type = (String) payload.get("type"); // PURCHASE_CREDIT, PAYMENT_MADE
-            BigDecimal amount = new BigDecimal(payload.get("amount").toString());
-            String invNo = (String) payload.get("invoiceNo");
-            String mode = (String) payload.getOrDefault("mode", "BANK_TRANSFER");
-            String refNo = (String) payload.getOrDefault("refNo", "");
-            String remarks = (String) payload.getOrDefault("remarks", "");
+            String type = payload.get("type") != null ? payload.get("type").toString() : "PAYMENT_MADE"; // PURCHASE_CREDIT, PAYMENT_MADE
+            String invNo = payload.get("invoiceNo") != null ? payload.get("invoiceNo").toString() : null;
+            String mode = payload.get("mode") != null ? payload.get("mode").toString() : "BANK_TRANSFER";
+            String refNo = payload.get("refNo") != null ? payload.get("refNo").toString() : "";
+            String remarks = payload.get("remarks") != null ? payload.get("remarks").toString() : "";
+
+            if (supplier.getOutstandingPayable() == null) {
+                supplier.setOutstandingPayable(BigDecimal.ZERO);
+            }
 
             BigDecimal debit = BigDecimal.ZERO;
             BigDecimal credit = BigDecimal.ZERO;

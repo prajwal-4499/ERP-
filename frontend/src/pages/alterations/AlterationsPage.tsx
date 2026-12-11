@@ -4,6 +4,7 @@ import {
   Plus,
   MessageSquare,
   Phone,
+  X,
 } from 'lucide-react';
 import { Alteration } from '../../types';
 import { api } from '../../services/api';
@@ -24,6 +25,7 @@ export const AlterationsPage: React.FC = () => {
   const [tailorNotes, setTailorNotes] = useState('Double stitch bottom seam');
   const [dueDate, setDueDate] = useState(new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10));
   const [charge, setCharge] = useState<number>(100);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     loadAlterations();
@@ -36,10 +38,11 @@ export const AlterationsPage: React.FC = () => {
 
   const handleCreateAlteration = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerName || !garmentItem) {
-      alert('Please fill customer and garment details.');
+    if (!customerName.trim() || !garmentItem.trim()) {
+      setFormError('Please fill customer and garment details.');
       return;
     }
+    setFormError(null);
 
     await api.addAlteration({
       customerName,
@@ -201,14 +204,20 @@ export const AlterationsPage: React.FC = () => {
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
               <h3 className="font-extrabold text-base text-[#1F2937]">Create Alteration Order</h3>
               <button
+                type="button"
                 onClick={() => setNewModalOpen(false)}
-                className="text-xs text-gray-400 hover:text-gray-700"
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
             <form onSubmit={handleCreateAlteration} className="space-y-3 text-xs">
+              {formError && (
+                <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+                  {formError}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-gray-600 mb-1 font-semibold">Customer Name *</label>

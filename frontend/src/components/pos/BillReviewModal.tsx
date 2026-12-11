@@ -12,7 +12,7 @@ import {
   getMarathiWhatsAppMessage,
   shareBillOnWhatsApp,
 } from '../../utils/whatsappShare';
-import { Download, QrCode, Printer, UserCheck, CheckCircle2, MessageSquare, Smartphone } from 'lucide-react';
+import { Download, QrCode, Printer, UserCheck, CheckCircle2, MessageSquare, Smartphone, X } from 'lucide-react';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 
 interface BillReviewModalProps {
@@ -39,6 +39,7 @@ export const BillReviewModal: React.FC<BillReviewModalProps> = ({ invoice, onClo
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showQrTextModal, setShowQrTextModal] = useState(false);
   const printAreaRef = useRef<HTMLDivElement>(null);
 
@@ -71,7 +72,7 @@ export const BillReviewModal: React.FC<BillReviewModalProps> = ({ invoice, onClo
       setTimeout(() => setDownloadSuccess(false), 3000);
     } catch (err) {
       console.error('PDF download error:', err);
-      alert('Could not generate PDF. Please try again.');
+      setStatusNotice({ type: 'error', text: 'Could not generate PDF. Please try again.' });
     } finally {
       setIsDownloadingPdf(false);
     }
@@ -375,7 +376,8 @@ export const BillReviewModal: React.FC<BillReviewModalProps> = ({ invoice, onClo
       try {
         const res = await window.electronAPI.printThermal({ htmlContent, silent: true });
         if (res.success) {
-          alert('Receipt sent silently to ESC/POS thermal printer.');
+          setStatusNotice({ type: 'success', text: 'Receipt sent silently to ESC/POS thermal printer.' });
+          setTimeout(() => setStatusNotice(null), 3500);
           return;
         }
       } catch (e) {
@@ -757,6 +759,24 @@ export const BillReviewModal: React.FC<BillReviewModalProps> = ({ invoice, onClo
 
         {/* Footer Actions with WhatsApp English & Marathi + Print + PDF Download */}
         <div className="p-4 bg-gray-50 border-t border-gray-200 space-y-2.5">
+          {statusNotice && (
+            <div
+              className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-between border ${
+                statusNotice.type === 'error'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              }`}
+            >
+              <span>{statusNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setStatusNotice(null)}
+                className="p-0.5 hover:opacity-75"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+          )}
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[11px] text-gray-600 font-medium flex items-center gap-1">
@@ -865,9 +885,9 @@ export const BillReviewModal: React.FC<BillReviewModalProps> = ({ invoice, onClo
               <button
                 type="button"
                 onClick={() => setShowQrTextModal(false)}
-                className="text-gray-400 hover:text-gray-700 text-xs font-bold"
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -884,7 +904,8 @@ export const BillReviewModal: React.FC<BillReviewModalProps> = ({ invoice, onClo
                 type="button"
                 onClick={() => {
                   navigator.clipboard.writeText(getInvoiceQrText(invoice, printerRole, operatorName));
-                  alert('Scanned QR Receipt text copied to clipboard!');
+                  setStatusNotice({ type: 'success', text: 'Scanned QR receipt text copied to clipboard.' });
+                  setTimeout(() => setStatusNotice(null), 3000);
                 }}
                 className="flex-1 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 font-bold text-xs text-gray-800 transition"
               >

@@ -33,6 +33,7 @@ import { useShortcutStore } from '../../stores/shortcutStore';
 import { api } from '../../services/api';
 import { User, UserRole } from '../../types';
 import { useFocusTrap } from '../../utils/useFocusTrap';
+import { ShopAssistantChatbot } from '../common/ShopAssistantChatbot';
 
 interface AppLayoutProps {
   activeTab: string;
@@ -46,10 +47,23 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   children,
 }) => {
   const { user, availableUsers, switchUser, logout, hasPermission, activeStore } = useAuthStore();
-  const { heldBills } = useCartStore();
+  const { items: cartItems, heldBills } = useCartStore();
   const { shortcuts } = useShortcutStore();
   const [showUserSwitchModal, setShowUserSwitchModal] = useState(false);
   const [selectedUserIndex, setSelectedUserIndex] = useState(0);
+
+  // Global Unsaved POS Cart Guard on window close
+  React.useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (cartItems.length > 0) {
+        e.preventDefault();
+        e.returnValue = 'You have active items in the POS cart. Close application?';
+        return e.returnValue;
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [cartItems.length]);
 
   const switchModalRef = useFocusTrap<HTMLDivElement>({
     isOpen: showUserSwitchModal,
@@ -97,11 +111,19 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     }
   };
 
+  // Store-scoped staff users for quick terminal switching
+  const storeUsers = React.useMemo(() => {
+    const matched = availableUsers.filter(
+      (u) => u.storeId === activeStore.id || (!u.storeId && activeStore.id === 1)
+    );
+    return matched.length > 0 ? matched : availableUsers;
+  }, [availableUsers, activeStore.id]);
+
   // Keyboard navigation for user switch modal
   React.useEffect(() => {
-    if (!showUserSwitchModal) return;
+    if (!showUserSwitchModal || storeUsers.length === 0) return;
 
-    const currentIdx = availableUsers.findIndex((u) => u.id === user?.id);
+    const currentIdx = storeUsers.findIndex((u) => u.id === user?.id);
     if (currentIdx !== -1) setSelectedUserIndex(currentIdx);
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -109,21 +131,21 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         setShowUserSwitchModal(false);
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedUserIndex((prev) => (prev + 1) % availableUsers.length);
+        setSelectedUserIndex((prev) => (prev + 1) % storeUsers.length);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedUserIndex((prev) => (prev - 1 + availableUsers.length) % availableUsers.length);
+        setSelectedUserIndex((prev) => (prev - 1 + storeUsers.length) % storeUsers.length);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (availableUsers[selectedUserIndex]) {
-          handleSwitchUser(availableUsers[selectedUserIndex]);
+        if (storeUsers[selectedUserIndex]) {
+          handleSwitchUser(storeUsers[selectedUserIndex]);
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showUserSwitchModal, availableUsers, selectedUserIndex, user]);
+  }, [showUserSwitchModal, storeUsers, selectedUserIndex, user]);
 
   const navItems = [
     { id: 'dashboard', label: 'Executive Dashboard', icon: LayoutDashboard, badge: null },
@@ -276,10 +298,31 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Control Bar */}
         <header className="h-14 bg-white border-b border-gray-200 px-6 flex items-center justify-between flex-shrink-0 shadow-sm">
-          {/* Left: Back to All Styles breadcrumb */}
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer">
-            <ChevronLeft className="w-4 h-4 text-slate-400" />
-            <span onClick={() => setActiveTab('products')}>Back to All Styles</span>
+          {/* Left: Shop Account Console / Breadcrumb */}
+          <div className="flex items-center gap-3">
+            {hasPermission('settings') ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('settings');
+                  setTimeout(() => {
+                    window.dispatchEvent(
+                      new CustomEvent('erp:settings-subtab', { detail: { subTab: 'STAFF_ACCOUNT' } })
+                    );
+                  }, 30);
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition"
+                title="Manage Shop Profile, UPI, and Staff PINs"
+              >
+                <Store className="w-3.5 h-3.5 text-blue-600" />
+                <span className="truncate max-w-[160px]">{activeStore.name}</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                <Store className="w-4 h-4 text-slate-400" />
+                <span className="truncate max-w-[160px]">{activeStore.name}</span>
+              </div>
+            )}
           </div>
 
           {/* Center: Active Screen / Store Title */}
@@ -428,8 +471,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
             </div>
 
             {/* User List */}
-            <div className="space-y-2.5">
-              {availableUsers.map((u, idx) => {
+            <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+              {storeUsers.map((u, idx) => {
                 const isCurrent = user?.id === u.id;
                 const isNavSelected = selectedUserIndex === idx;
                 return (
@@ -495,6 +538,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           </div>
         </div>
       )}
+
+      {/* Floating / Dockable Shop Owner AI Assistant Chatbot */}
+      <ShopAssistantChatbot />
     </div>
   );
 };

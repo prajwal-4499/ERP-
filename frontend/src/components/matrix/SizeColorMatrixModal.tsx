@@ -35,16 +35,18 @@ export const SizeColorMatrixModal: React.FC<SizeColorMatrixModalProps> = ({
   const [bulkStock, setBulkStock] = useState<number>(10);
 
   const [generatedVariants, setGeneratedVariants] = useState<Partial<ProductVariant>[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleGenerateMatrix = () => {
-    if (!articleName) {
-      alert('Please enter an Article/Style Name first.');
+    if (!articleName.trim()) {
+      setFormError('Please enter an Article / Style Name first.');
       return;
     }
     if (colors.length === 0 || sizes.length === 0) {
-      alert('Please select at least 1 color and 1 size.');
+      setFormError('Please select at least 1 color and 1 size.');
       return;
     }
+    setFormError(null);
 
     const brandPrefix = brand.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase();
     const stylePrefix = articleName.replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase();
@@ -100,9 +102,10 @@ export const SizeColorMatrixModal: React.FC<SizeColorMatrixModalProps> = ({
 
   const handleSaveAll = () => {
     if (generatedVariants.length === 0) {
-      alert('Please generate matrix variants first.');
+      setFormError('Please generate matrix variants before saving.');
       return;
     }
+    setFormError(null);
 
     onSaveProduct({
       articleName,
@@ -142,6 +145,18 @@ export const SizeColorMatrixModal: React.FC<SizeColorMatrixModalProps> = ({
 
         {/* Body */}
         <div className="p-6 flex-1 overflow-y-auto space-y-5">
+          {formError && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between">
+              <span>{formError}</span>
+              <button
+                type="button"
+                onClick={() => setFormError(null)}
+                className="p-0.5 text-rose-500 hover:text-rose-700"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+          )}
           {/* Style Master Inputs */}
           <div className="grid grid-cols-3 gap-4">
             <div>

@@ -9,6 +9,7 @@ interface CartState {
   discountType: 'FLAT' | 'PERCENT';
   notes: string;
   salesmanName: string;
+  returnRefInvoiceNumber: string;
   activeCreditNote: StoreCreditNote | null;
   creditNoteRedeemed: number;
   blockNegativeStock: boolean;
@@ -29,6 +30,7 @@ interface CartState {
   setBillDiscount: (discount: number, type: 'FLAT' | 'PERCENT') => void;
   setCustomer: (customer: Customer | null) => void;
   setSalesmanName: (salesman: string) => void;
+  setReturnRefInvoiceNumber: (invoiceNo: string) => void;
   setNotes: (notes: string) => void;
   setBlockNegativeStock: (block: boolean) => void;
   applyCreditNote: (creditNote: StoreCreditNote | null) => void;
@@ -61,6 +63,7 @@ export const useCartStore = create<CartState>((set, get) => ({
   discountType: 'FLAT',
   notes: '',
   salesmanName: '',
+  returnRefInvoiceNumber: '',
   activeCreditNote: null,
   creditNoteRedeemed: 0,
   blockNegativeStock: false,
@@ -222,6 +225,7 @@ export const useCartStore = create<CartState>((set, get) => ({
 
   setCustomer: (customer) => set({ customer }),
   setSalesmanName: (salesman) => set({ salesmanName: salesman }),
+  setReturnRefInvoiceNumber: (invoiceNo) => set({ returnRefInvoiceNumber: invoiceNo }),
   setNotes: (notes) => set({ notes }),
 
   applyCreditNote: (creditNote) => {
@@ -251,6 +255,7 @@ export const useCartStore = create<CartState>((set, get) => ({
       billDiscount: 0,
       notes: '',
       salesmanName: '',
+      returnRefInvoiceNumber: '',
       activeCreditNote: null,
       creditNoteRedeemed: 0,
     });
@@ -279,6 +284,7 @@ export const useCartStore = create<CartState>((set, get) => ({
       discountType: 'FLAT',
       notes: '',
       salesmanName: '',
+      returnRefInvoiceNumber: '',
       activeCreditNote: null,
       creditNoteRedeemed: 0,
     }),
@@ -350,7 +356,7 @@ export const useCartStore = create<CartState>((set, get) => ({
 
     // Net Payable = (Taxable Amount + Tax) - Returns Offset - Store Credit Redeemed
     const rawGrandTotal = taxableAmount + taxAmount - returnTotal - (creditNoteRedeemed || 0);
-    const grandTotal = Math.max(0, Math.round(rawGrandTotal));
+    const grandTotal = Math.max(0, Number(rawGrandTotal.toFixed(2)));
 
     return {
       subtotal,

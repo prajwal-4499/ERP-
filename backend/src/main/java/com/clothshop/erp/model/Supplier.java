@@ -2,6 +2,7 @@ package com.clothshop.erp.model;
 
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -31,10 +32,21 @@ public class Supplier {
     private String address;
 
     @Column(length = 100)
+    private String city;
+
+    @Column(length = 100)
     private String paymentTerms;
 
     @Column(precision = 10, scale = 2)
+    private BigDecimal creditLimit = BigDecimal.valueOf(100000.00);
+
+    @Column(precision = 10, scale = 2)
     private BigDecimal outstandingPayable = BigDecimal.ZERO;
+
+    private LocalDate dueDate;
+
+    @Column(columnDefinition = "TEXT")
+    private String notes;
 
     @Column(nullable = false)
     private Boolean active = true;
@@ -66,11 +78,23 @@ public class Supplier {
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
 
+    public String getCity() { return city; }
+    public void setCity(String city) { this.city = city; }
+
     public String getPaymentTerms() { return paymentTerms; }
     public void setPaymentTerms(String paymentTerms) { this.paymentTerms = paymentTerms; }
 
+    public BigDecimal getCreditLimit() { return creditLimit; }
+    public void setCreditLimit(BigDecimal creditLimit) { this.creditLimit = creditLimit; }
+
     public BigDecimal getOutstandingPayable() { return outstandingPayable; }
     public void setOutstandingPayable(BigDecimal outstandingPayable) { this.outstandingPayable = outstandingPayable; }
+
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
 
     public Boolean getActive() { return active; }
     public void setActive(Boolean active) { this.active = active; }

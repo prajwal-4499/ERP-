@@ -12,6 +12,9 @@ import {
   MessageCircle,
   Gift,
   BellRing,
+  IndianRupee,
+  Users,
+  RefreshCw,
 } from 'lucide-react';
 import {
   BarChart,
@@ -195,8 +198,8 @@ export const DashboardPage: React.FC = () => {
         {/* KPI Card 1: Revenue */}
         <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-4">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-xl shadow-xs">
-              💰
+            <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600 shadow-xs">
+              <IndianRupee className="w-5 h-5" strokeWidth={1.75} />
             </div>
             <div className="flex items-center gap-1 font-bold text-xs text-[#10B981]">
               <span>↑</span>
@@ -214,8 +217,8 @@ export const DashboardPage: React.FC = () => {
         {/* KPI Card 2: Active Users */}
         <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-4">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-xl shadow-xs">
-              👥
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-600 shadow-xs">
+              <Users className="w-5 h-5" strokeWidth={1.75} />
             </div>
             <div className="flex items-center gap-1 font-bold text-xs text-[#10B981]">
               <span>↑</span>
@@ -233,8 +236,8 @@ export const DashboardPage: React.FC = () => {
         {/* KPI Card 3: Net Margin */}
         <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-4">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-xl shadow-xs">
-              📈
+            <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 shadow-xs">
+              <TrendingUp className="w-5 h-5" strokeWidth={1.75} />
             </div>
             <div className="flex items-center gap-1 font-bold text-xs text-[#10B981]">
               <span>↑</span>
@@ -252,8 +255,8 @@ export const DashboardPage: React.FC = () => {
         {/* KPI Card 4: Churn Rate */}
         <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-4">
-            <div className="w-10 h-10 rounded-xl bg-sky-50 flex items-center justify-center text-xl shadow-xs">
-              🔄
+            <div className="w-10 h-10 rounded-xl bg-sky-50 flex items-center justify-center text-sky-600 shadow-xs">
+              <RefreshCw className="w-5 h-5" strokeWidth={1.75} />
             </div>
             <div className="flex items-center gap-1 font-bold text-xs text-[#EF4444]">
               <span>↓</span>
@@ -293,9 +296,9 @@ export const DashboardPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1.5 text-xs bg-gray-50 p-1 rounded-xl">
             {[
               { id: 'ALL', label: `All (${alerts.birthdaysToday.length + alerts.anniversariesToday.length + alerts.overdueKhata.length})` },
-              { id: 'BIRTHDAYS', label: `🎂 Birthdays (${alerts.birthdaysToday.length})` },
-              { id: 'ANNIVERSARIES', label: `💍 Anniversaries (${alerts.anniversariesToday.length})` },
-              { id: 'KHATA', label: `⚠️ Overdue Khata (${alerts.overdueKhata.length})` },
+              { id: 'BIRTHDAYS', label: `Birthdays (${alerts.birthdaysToday.length})` },
+              { id: 'ANNIVERSARIES', label: `Anniversaries (${alerts.anniversariesToday.length})` },
+              { id: 'KHATA', label: `Overdue Khata (${alerts.overdueKhata.length})` },
             ].map((tab) => (
               <button
                 key={tab.id}

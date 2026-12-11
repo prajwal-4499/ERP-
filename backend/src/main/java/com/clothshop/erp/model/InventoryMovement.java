@@ -1,6 +1,7 @@
 package com.clothshop.erp.model;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -17,11 +18,11 @@ public class InventoryMovement {
     @Column(nullable = false, length = 50)
     private String movementType; // SALE, RETURN, PURCHASE_GRN, ADJUSTMENT_ADD, ADJUSTMENT_REMOVE, TRANSFER_OUT, TRANSFER_IN
 
-    @Column(nullable = false)
-    private Integer quantityChange; // e.g. -2 or +10
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal quantityChange; // e.g. -1.25 or +10.00
 
-    @Column(nullable = false)
-    private Integer resultingStock;
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal resultingStock;
 
     @Column(length = 50)
     private String referenceId; // InvoiceNo, GRNNo, TransferId
@@ -45,11 +46,11 @@ public class InventoryMovement {
     public String getMovementType() { return movementType; }
     public void setMovementType(String movementType) { this.movementType = movementType; }
 
-    public Integer getQuantityChange() { return quantityChange; }
-    public void setQuantityChange(Integer quantityChange) { this.quantityChange = quantityChange; }
+    public BigDecimal getQuantityChange() { return quantityChange; }
+    public void setQuantityChange(BigDecimal quantityChange) { this.quantityChange = quantityChange; }
 
-    public Integer getResultingStock() { return resultingStock; }
-    public void setResultingStock(Integer resultingStock) { this.resultingStock = resultingStock; }
+    public BigDecimal getResultingStock() { return resultingStock; }
+    public void setResultingStock(BigDecimal resultingStock) { this.resultingStock = resultingStock; }
 
     public String getReferenceId() { return referenceId; }
     public void setReferenceId(String referenceId) { this.referenceId = referenceId; }

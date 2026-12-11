@@ -26,7 +26,15 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   onClose,
   onInvoiceCreated,
 }) => {
-  const { items, customer, discountType, getTotals, clearCart, salesmanName } = useCartStore();
+  const {
+    items,
+    customer,
+    discountType,
+    getTotals,
+    clearCart,
+    salesmanName,
+    returnRefInvoiceNumber,
+  } = useCartStore();
   const { user, activeStore } = useAuthStore();
   const totals = getTotals();
 
@@ -67,17 +75,20 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     });
   }, [totals.grandTotal]);
 
-  const cashChange = Math.max(0, cashTendered - totals.grandTotal);
+  const cashChange = Math.max(0, Number((cashTendered - totals.grandTotal).toFixed(2)));
 
-  const splitTotal =
-    (Number(splitDetails.cash) || 0) +
-    (Number(splitDetails.upi) || 0) +
-    (Number(splitDetails.card) || 0) +
-    (Number(splitDetails.credit) || 0) +
-    (Number(splitDetails.cheque) || 0) +
-    (Number(splitDetails.bankTransfer) || 0);
+  const splitTotal = Number(
+    (
+      (Number(splitDetails.cash) || 0) +
+      (Number(splitDetails.upi) || 0) +
+      (Number(splitDetails.card) || 0) +
+      (Number(splitDetails.credit) || 0) +
+      (Number(splitDetails.cheque) || 0) +
+      (Number(splitDetails.bankTransfer) || 0)
+    ).toFixed(2)
+  );
 
-  const splitDiff = totals.grandTotal - splitTotal;
+  const splitDiff = Number((totals.grandTotal - splitTotal).toFixed(2));
 
   const handleCompleteSale = async () => {
     // 1. Double-submission prevention guard
@@ -98,20 +109,20 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         }
         if (customer.outstandingBalance + creditPortion > customer.creditLimit) {
           setError(
-            `Credit limit exceeded! Limit: ₹${customer.creditLimit}, Current Due: ₹${customer.outstandingBalance}, New Credit: ₹${creditPortion}`
+            `Credit limit exceeded! Limit: ₹${customer.creditLimit.toLocaleString('en-IN')}, Current Due: ₹${customer.outstandingBalance.toLocaleString('en-IN')}, New Credit: ₹${creditPortion.toLocaleString('en-IN')}`
           );
           setIsProcessing(false);
           return;
         }
       }
 
-      if (paymentMode === 'SPLIT' && splitDiff !== 0) {
-        setError(`Split amounts do not balance with Grand Total (Difference: ₹${splitDiff}).`);
+      if (paymentMode === 'SPLIT' && Math.abs(splitDiff) > 0.01) {
+        setError(`Split amounts do not balance with Grand Total (Difference: ₹${splitDiff.toLocaleString('en-IN')}).`);
         setIsProcessing(false);
         return;
       }
 
-      if (paymentMode === 'CASH' && cashTendered < totals.grandTotal) {
+      if (paymentMode === 'CASH' && cashTendered + 0.01 < totals.grandTotal) {
         setError('Cash received cannot be less than Grand Total. Use Split or Khata for partial payments.');
         setIsProcessing(false);
         return;
@@ -119,20 +130,20 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
       // Check if returns exceed purchases => Credit Note to be issued
       const netPayable = totals.taxableAmount + totals.taxAmount - totals.returnTotal - totals.creditNoteRedeemed;
-      const creditNoteToIssue = netPayable < 0 ? Math.round(Math.abs(netPayable)) : 0;
+      const creditNoteToIssue = netPayable < 0 ? Number(Math.abs(netPayable).toFixed(2)) : 0;
 
       const effectivePaid =
         paymentMode === 'CREDIT'
           ? 0
           : paymentMode === 'SPLIT'
-          ? totals.grandTotal - (splitDetails.credit || 0)
+          ? Number((totals.grandTotal - (splitDetails.credit || 0)).toFixed(2))
           : totals.grandTotal;
 
       const effectiveBalance =
         paymentMode === 'CREDIT'
           ? totals.grandTotal
           : paymentMode === 'SPLIT'
-          ? splitDetails.credit || 0
+          ? Number((splitDetails.credit || 0).toFixed(2))
           : 0;
 
       const invoicePayload: Partial<Invoice> = {
@@ -159,11 +170,13 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         paymentMode: paymentMode,
         splitDetails: paymentMode === 'SPLIT' ? splitDetails : undefined,
         status: effectiveBalance > 0 ? 'CREDIT' : 'COMPLETED',
+        returnRefInvoiceNumber: returnRefInvoiceNumber || undefined,
         creditNoteIssued: creditNoteToIssue > 0 ? creditNoteToIssue : undefined,
         creditNoteRedeemed: totals.creditNoteRedeemed > 0 ? totals.creditNoteRedeemed : undefined,
         createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
         items: items.map((i, idx) => ({
           id: idx + 1,
+          variantId: i.variantId,
           articleName: i.articleName,
           sku: i.sku,
           barcode: i.barcode,
@@ -172,6 +185,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
           quantity: i.quantity,
           unitPrice: i.unitPrice,
           discount: i.discount,
+          discountType: i.discountType,
           totalAmount: i.isReturn ? -i.total : i.total,
           unitType: i.unitType || 'PCS',
           hsnCode: i.hsnCode || '6205',
@@ -420,10 +434,17 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 flex justify-between text-xs font-mono">
-                <span>Sum Tendered: <strong>₹{splitTotal}</strong></span>
-                <span className={splitDiff === 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}>
-                  {splitDiff === 0 ? '✓ Balanced' : `Difference: ₹${splitDiff}`}
+              <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 flex justify-between text-xs font-mono tabular-nums">
+                <span>Sum Tendered: <strong>₹{splitTotal.toLocaleString('en-IN')}</strong></span>
+                <span className={`inline-flex items-center gap-1 ${Math.abs(splitDiff) <= 0.01 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}`}>
+                  {Math.abs(splitDiff) <= 0.01 ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Balanced</span>
+                    </>
+                  ) : (
+                    `Difference: ₹${splitDiff.toLocaleString('en-IN')}`
+                  )}
                 </span>
               </div>
             </div>

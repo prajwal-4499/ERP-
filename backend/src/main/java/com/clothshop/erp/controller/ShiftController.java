@@ -44,6 +44,27 @@ public class ShiftController {
         return shiftRepository.findAllByOrderByStartTimeDesc();
     }
 
+    @PostMapping("/opening-float")
+    @Transactional
+    public ResponseEntity<CashShift> setOpeningFloat(@RequestBody Map<String, Object> payload) {
+        BigDecimal openingCash = payload.get("openingCash") != null
+                ? new BigDecimal(payload.get("openingCash").toString()).max(BigDecimal.ZERO)
+                : BigDecimal.ZERO;
+        String cashierName = payload.get("cashierName") != null ? payload.get("cashierName").toString() : "Store Owner";
+        Long branchId = payload.get("branchId") != null ? Long.valueOf(payload.get("branchId").toString()) : 1L;
+
+        CashShift newShift = new CashShift();
+        newShift.setCashierId(1L);
+        newShift.setCashierName(cashierName);
+        newShift.setBranchId(branchId);
+        newShift.setStartTime(LocalDateTime.now());
+        newShift.setOpeningCash(openingCash);
+        newShift.setExpectedCash(openingCash);
+        newShift.setActualCash(openingCash);
+        newShift.setStatus("OPEN");
+        return ResponseEntity.ok(shiftRepository.save(newShift));
+    }
+
     @PostMapping("/reconcile")
     @Transactional
     public ResponseEntity<CashShift> reconcileShift(@RequestBody Map<String, Object> payload) {

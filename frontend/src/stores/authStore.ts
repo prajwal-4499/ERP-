@@ -1,10 +1,32 @@
 import { create } from 'zustand';
 import { User, UserRole, StoreProfile } from '../types';
 
+const BACKEND_API = 'http://localhost:8080/api';
+
+function syncAuthBackend(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown) {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1800);
+  const token = localStorage.getItem('auth_token');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  fetch(`${BACKEND_API}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: controller.signal,
+  })
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
+}
+
 export const defaultStoreProfile: StoreProfile = {
   id: 1,
   name: 'Shravani Collection & New SK Telors',
+  ownerName: 'Rajesh Sharma',
   branch: 'Pargaon (Mangrul)',
+  city: 'Sangli',
   tagline: '& New SK Telors',
   gstin: '27AABCU9603R1ZM',
   phone: '8999308582',
@@ -14,6 +36,8 @@ export const defaultStoreProfile: StoreProfile = {
   stateName: 'Maharashtra',
   pincode: '416410',
   upiId: '8999308582@ybl',
+  ownerPin: '1234',
+  openingCash: 5000,
   thermalFooter: 'Goods once sold can be exchanged within 7 days with bill. Thank you! Visit again.',
   createdAt: '2026-01-01',
 };
@@ -164,61 +188,73 @@ export const defaultUsers: User[] = [
     branchId: 1,
     branchName: 'Pargaon (Mangrul)',
     active: true,
+    pin: '1234',
+    storeId: 1,
   },
   {
     id: 2,
     username: 'manager_priya',
     fullName: 'Priya Nair',
-    mobile: '+91 98450 11223',
+    mobile: '9845011223',
     email: 'priya@shravanicollection.com',
     role: 'MANAGER',
     branchId: 1,
     branchName: 'Pargaon (Mangrul)',
     active: true,
+    pin: '1234',
+    storeId: 1,
   },
   {
     id: 3,
     username: 'cashier1',
     fullName: 'Vijay Kumar',
-    mobile: '+91 97412 34567',
+    mobile: '9741234567',
     email: 'vijay@shravanicollection.com',
     role: 'CASHIER',
     branchId: 1,
     branchName: 'Pargaon (Mangrul)',
     active: true,
+    pin: '1234',
+    storeId: 1,
   },
   {
     id: 4,
     username: 'tailor_master',
     fullName: 'Master Rafiq',
-    mobile: '+91 98800 55443',
+    mobile: '9880055443',
     email: 'rafiq@shravanicollection.com',
     role: 'TAILOR',
     branchId: 1,
     branchName: 'Pargaon (Mangrul)',
     active: true,
+    pin: '1234',
+    storeId: 1,
   },
   {
     id: 5,
     username: 'accountant_sunil',
     fullName: 'Sunil Kulkarni',
-    mobile: '+91 98220 33445',
+    mobile: '9822033445',
     email: 'sunil@shravanicollection.com',
     role: 'ACCOUNTANT',
     branchId: 1,
     branchName: 'Pargaon (Mangrul)',
     active: true,
+    pin: '1234',
+    storeId: 1,
   },
   {
     id: 6,
     username: 'inventory_anand',
     fullName: 'Anand Shinde',
-    mobile: '+91 98900 66778',
+    mobile: '9890066778',
     email: 'anand@shravanicollection.com',
     role: 'INVENTORY_MANAGER',
     branchId: 1,
     branchName: 'Pargaon (Mangrul)',
     active: true,
+    pin: '1234',
+    storeId: 1,
   },
 ];
 
@@ -242,7 +278,25 @@ interface AuthState {
   updateActiveStore: (updatedFields: Partial<StoreProfile>) => void;
   registerNewStore: (newStore: Omit<StoreProfile, 'id' | 'createdAt'>) => StoreProfile;
   switchActiveStore: (storeId: number) => void;
+  addStaffUser: (staff: { fullName: string; mobile: string; username?: string; role: UserRole; pin: string; storeId?: number }) => User;
+  removeStaffUser: (userId: number) => void;
+  updateUserPin: (userId: number, newPin: string) => void;
+  updateOwnerMasterPin: (newPin: string) => void;
+  launchDemoShop: () => { store: StoreProfile; owner: User };
 }
+
+const loadUsers = (): User[] => {
+  try {
+    const raw = localStorage.getItem('cloth_shop_erp_users');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading users from localStorage', e);
+  }
+  return defaultUsers;
+};
 
 const loadActiveStore = (): StoreProfile => {
   try {
@@ -303,7 +357,7 @@ const initialUser = getInitialUser();
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: initialUser,
   token: initialUser ? (localStorage.getItem('auth_token') || 'local-session-active-token') : null,
-  availableUsers: defaultUsers,
+  availableUsers: loadUsers(),
   activeStore: loadActiveStore(),
   registeredStores: loadRegisteredStores(),
   isAuthenticated: initialUser !== null,
@@ -333,6 +387,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: () => {
+    const current = get().user;
+    if (current) {
+      syncAuthBackend('/auth/logout', 'POST', { username: current.username, role: current.role });
+    }
     try {
       localStorage.removeItem('active_user');
       localStorage.removeItem('auth_token');
@@ -411,18 +469,44 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       console.warn('Error saving store profile update', e);
     }
     set({ activeStore: merged, registeredStores: allStores });
+    syncAuthBackend(`/stores/${merged.id}`, 'PUT', updatedFields);
   },
 
   registerNewStore: (newStoreData: Omit<StoreProfile, 'id' | 'createdAt'>) => {
+    const newId = Date.now();
     const newStore: StoreProfile = {
       ...newStoreData,
-      id: Date.now(),
+      id: newId,
+      ownerPin: newStoreData.ownerPin || '1234',
+      openingCash: Number(newStoreData.openingCash) || 0,
       createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
     };
     const updatedStores = [...get().registeredStores, newStore];
+
+    // Automatically provision Owner user for this new shop workspace
+    const ownerName = newStore.ownerName?.trim() || 'Store Owner';
+    const ownerUsername =
+      ownerName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'owner';
+    const newOwnerUser: User = {
+      id: newId + 1,
+      username: ownerUsername,
+      fullName: ownerName,
+      mobile: newStore.phone || '9999999999',
+      email: newStore.email || `${ownerUsername}@store.local`,
+      role: 'OWNER',
+      branchId: newId,
+      branchName: newStore.city || newStore.branch || 'Main Branch',
+      active: true,
+      pin: newStore.ownerPin || '1234',
+      storeId: newId,
+    };
+
+    const updatedUsers = [...get().availableUsers, newOwnerUser];
+
     try {
       localStorage.setItem('cloth_shop_erp_active_store', JSON.stringify(newStore));
       localStorage.setItem('cloth_shop_erp_stores', JSON.stringify(updatedStores));
+      localStorage.setItem('cloth_shop_erp_users', JSON.stringify(updatedUsers));
       const rawSettings = localStorage.getItem('cloth_shop_erp_settings');
       const settings = rawSettings ? JSON.parse(rawSettings) : {};
       settings.storeStateCode = newStore.stateCode;
@@ -430,7 +514,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (e) {
       console.warn('Error registering new store', e);
     }
-    set({ activeStore: newStore, registeredStores: updatedStores });
+    set({ activeStore: newStore, registeredStores: updatedStores, availableUsers: updatedUsers });
+    syncAuthBackend('/stores', 'POST', newStoreData);
     return newStore;
   },
 
@@ -447,5 +532,209 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       console.warn('Error switching active store', e);
     }
     set({ activeStore: target });
+  },
+
+  addStaffUser: ({ fullName, mobile, username, role, pin, storeId }) => {
+    const activeStore = get().activeStore;
+    const cleanName = fullName.trim();
+    const cleanMobile = mobile.replace(/\D/g, '').slice(-10) || mobile.trim();
+    const generatedUsername =
+      username?.trim() ||
+      `${role.toLowerCase()}_${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8)}_${Date.now().toString().slice(-3)}`;
+
+    const newUser: User = {
+      id: Date.now() + Math.floor(Math.random() * 100),
+      username: generatedUsername,
+      fullName: cleanName,
+      mobile: cleanMobile,
+      email: `${generatedUsername}@${activeStore.name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'shop'}.in`,
+      role,
+      branchId: activeStore.id,
+      branchName: activeStore.branch || activeStore.city || 'Main',
+      active: true,
+      pin: pin.trim() || '1234',
+      storeId: storeId ?? activeStore.id,
+    };
+
+    const updatedUsers = [...get().availableUsers, newUser];
+    try {
+      localStorage.setItem('cloth_shop_erp_users', JSON.stringify(updatedUsers));
+    } catch (e) {
+      console.warn('Failed saving new staff user', e);
+    }
+    set({ availableUsers: updatedUsers });
+    syncAuthBackend('/auth/staff', 'POST', {
+      fullName: cleanName,
+      mobile: cleanMobile,
+      role,
+      pin: pin.trim() || '1234',
+      storeId: storeId ?? activeStore.id,
+    });
+    return newUser;
+  },
+
+  removeStaffUser: (userId: number) => {
+    const current = get().user;
+    if (current && current.id === userId) return; // Don't delete currently logged-in user
+    const updatedUsers = get().availableUsers.filter((u) => u.id !== userId);
+    try {
+      localStorage.setItem('cloth_shop_erp_users', JSON.stringify(updatedUsers));
+    } catch (e) {
+      console.warn('Failed removing staff user', e);
+    }
+    set({ availableUsers: updatedUsers });
+    syncAuthBackend(`/auth/staff/${userId}`, 'DELETE');
+  },
+
+  updateUserPin: (userId: number, newPin: string) => {
+    const cleanPin = newPin.replace(/\D/g, '').slice(0, 4);
+    if (cleanPin.length !== 4) return;
+    const updatedUsers = get().availableUsers.map((u) =>
+      u.id === userId ? { ...u, pin: cleanPin } : u
+    );
+    const updatedCurrent =
+      get().user && get().user!.id === userId ? { ...get().user!, pin: cleanPin } : get().user;
+    try {
+      localStorage.setItem('cloth_shop_erp_users', JSON.stringify(updatedUsers));
+      if (updatedCurrent) {
+        localStorage.setItem('active_user', JSON.stringify(updatedCurrent));
+      }
+    } catch (e) {
+      console.warn('Failed updating user PIN', e);
+    }
+    set({ availableUsers: updatedUsers, user: updatedCurrent });
+    syncAuthBackend(`/auth/staff/${userId}/pin`, 'PUT', { pin: cleanPin });
+  },
+
+  updateOwnerMasterPin: (newPin: string) => {
+    const cleanPin = newPin.replace(/\D/g, '').slice(0, 4);
+    if (cleanPin.length !== 4) return;
+    const activeStore = get().activeStore;
+    const mergedStore: StoreProfile = { ...activeStore, ownerPin: cleanPin };
+    const allStores = get().registeredStores.map((s) =>
+      s.id === mergedStore.id ? mergedStore : s
+    );
+    const updatedUsers = get().availableUsers.map((u) =>
+      u.role === 'OWNER' && (!u.storeId || u.storeId === activeStore.id)
+        ? { ...u, pin: cleanPin }
+        : u
+    );
+    const currentUser = get().user;
+    const updatedCurrent =
+      currentUser && currentUser.role === 'OWNER'
+        ? { ...currentUser, pin: cleanPin }
+        : currentUser;
+
+    try {
+      localStorage.setItem('cloth_shop_erp_active_store', JSON.stringify(mergedStore));
+      localStorage.setItem('cloth_shop_erp_stores', JSON.stringify(allStores));
+      localStorage.setItem('cloth_shop_erp_users', JSON.stringify(updatedUsers));
+      if (updatedCurrent) {
+        localStorage.setItem('active_user', JSON.stringify(updatedCurrent));
+      }
+    } catch (e) {
+      console.warn('Failed updating owner master PIN', e);
+    }
+    set({
+      activeStore: mergedStore,
+      registeredStores: allStores,
+      availableUsers: updatedUsers,
+      user: updatedCurrent,
+    });
+    syncAuthBackend(`/stores/${activeStore.id}/master-pin`, 'PUT', { pin: cleanPin });
+  },
+
+  launchDemoShop: () => {
+    const demoStoreId = 9001;
+    const demoStore: StoreProfile = {
+      id: demoStoreId,
+      name: 'Shreeji Textiles',
+      ownerName: 'Rameshbhai Desai',
+      branch: 'Ring Road Main, Surat',
+      city: 'Surat',
+      tagline: 'Wholesale & Retail Sarees, Suiting & Shirting',
+      gstin: '24AAACS4829L1Z7',
+      phone: '9825099887',
+      email: 'billing@shreejitextiles.in',
+      address: 'Shop 14, Millennium Textile Market, Ring Road, Surat',
+      stateCode: '24',
+      stateName: 'Gujarat',
+      pincode: '395002',
+      upiId: 'shreejitextiles@ybl',
+      ownerPin: '1234',
+      openingCash: 15000,
+      thermalFooter: 'Thank you for shopping at Shreeji Textiles! Goods exchange within 7 days with original bill.',
+      createdAt: '2026-01-10',
+    };
+
+    const demoOwner: User = {
+      id: 901,
+      username: 'ramesh_owner',
+      fullName: 'Rameshbhai Desai',
+      mobile: '9825099887',
+      email: 'ramesh@shreejitextiles.in',
+      role: 'OWNER',
+      branchId: demoStoreId,
+      branchName: 'Ring Road Main, Surat',
+      active: true,
+      pin: '1234',
+      storeId: demoStoreId,
+    };
+
+    const demoManager: User = {
+      id: 902,
+      username: 'pooja_mgr',
+      fullName: 'Pooja Mehta',
+      mobile: '9825144556',
+      email: 'pooja@shreejitextiles.in',
+      role: 'MANAGER',
+      branchId: demoStoreId,
+      branchName: 'Ring Road Main, Surat',
+      active: true,
+      pin: '2222',
+      storeId: demoStoreId,
+    };
+
+    const demoCashier: User = {
+      id: 903,
+      username: 'karan_pos',
+      fullName: 'Karan Joshi',
+      mobile: '9724011220',
+      email: 'karan@shreejitextiles.in',
+      role: 'CASHIER',
+      branchId: demoStoreId,
+      branchName: 'Ring Road Main, Surat',
+      active: true,
+      pin: '1111',
+      storeId: demoStoreId,
+    };
+
+    const existingStores = get().registeredStores.filter((s) => s.id !== demoStoreId);
+    const updatedStores = [demoStore, ...existingStores];
+
+    const existingUsers = get().availableUsers.filter((u) => u.storeId !== demoStoreId);
+    const updatedUsers = [demoOwner, demoManager, demoCashier, ...existingUsers];
+    const token = `jwt-demo-shreeji-${Date.now()}`;
+
+    try {
+      localStorage.setItem('cloth_shop_erp_active_store', JSON.stringify(demoStore));
+      localStorage.setItem('cloth_shop_erp_stores', JSON.stringify(updatedStores));
+      localStorage.setItem('cloth_shop_erp_users', JSON.stringify(updatedUsers));
+      localStorage.setItem('active_user', JSON.stringify(demoOwner));
+      localStorage.setItem('auth_token', token);
+    } catch (e) {
+      console.warn('Failed saving Shreeji Textiles demo shop state', e);
+    }
+
+    set({
+      activeStore: demoStore,
+      registeredStores: updatedStores,
+      availableUsers: updatedUsers,
+      user: demoOwner,
+      token,
+      isAuthenticated: true,
+    });
+
+    return { store: demoStore, owner: demoOwner };
   },
 }));

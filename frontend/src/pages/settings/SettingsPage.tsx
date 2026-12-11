@@ -24,23 +24,48 @@ import {
   X,
   AlertCircle,
   ArrowRight,
+  KeyRound,
+  UserPlus,
+  Trash2,
+  LogOut,
+  Users,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useShortcutStore } from '../../stores/shortcutStore';
 import { api } from '../../services/api';
-import { StoreProfile } from '../../types';
+import { StoreProfile, UserRole } from '../../types';
+import { useFocusTrap } from '../../utils/useFocusTrap';
 
 export const SettingsPage: React.FC = () => {
   const {
+    user,
     activeStore,
     registeredStores,
+    availableUsers,
     updateActiveStore,
     registerNewStore,
     switchActiveStore,
+    addStaffUser,
+    removeStaffUser,
+    updateUserPin,
+    updateOwnerMasterPin,
+    logout,
   } = useAuthStore();
   const { shortcuts, updateShortcut, resetDefaults } = useShortcutStore();
 
-  const [activeSubTab, setActiveSubTab] = useState<'SHORTCUTS' | 'STORE' | 'TAX' | 'POLICIES'>('SHORTCUTS');
+  const [activeSubTab, setActiveSubTab] = useState<'SHORTCUTS' | 'STORE' | 'STAFF_ACCOUNT' | 'TAX' | 'POLICIES'>('STORE');
+
+  // Listen to header shortcut event to open Shop Account / Staff PIN console
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.subTab) {
+        setActiveSubTab(detail.subTab);
+      }
+    };
+    window.addEventListener('erp:settings-subtab', handler);
+    return () => window.removeEventListener('erp:settings-subtab', handler);
+  }, []);
   const [editingShortcutId, setEditingShortcutId] = useState<string | null>(null);
 
   // Active Store Profile Form State
@@ -57,9 +82,18 @@ export const SettingsPage: React.FC = () => {
   const [upiId, setUpiId] = useState(activeStore.upiId || '');
   const [thermalFooter, setThermalFooter] = useState(activeStore.thermalFooter || '');
   const [storeSaveSuccess, setStoreSaveSuccess] = useState<string | null>(null);
+  const [storeErrorMsg, setStoreErrorMsg] = useState<string | null>(null);
+  const [newShopError, setNewShopError] = useState<string | null>(null);
 
   // Modal State for Registering Whole New Shop
   const [showRegisterShopModal, setShowRegisterShopModal] = useState(false);
+  const registerShopModalRef = useFocusTrap<HTMLDivElement>({
+    isOpen: showRegisterShopModal,
+    onClose: () => {
+      setShowRegisterShopModal(false);
+      setNewShopError(null);
+    },
+  });
   const [newShopForm, setNewShopForm] = useState({
     name: '',
     branch: '',
@@ -87,6 +121,19 @@ export const SettingsPage: React.FC = () => {
   const [cgstRate, setCgstRate] = useState<number>(2.5);
   const [sgstRate, setSgstRate] = useState<number>(2.5);
 
+  // Staff PIN & Owner Master PIN Console state
+  const [newOwnerPin, setNewOwnerPin] = useState<string>(activeStore.ownerPin || '1234');
+  const [staffFullName, setStaffFullName] = useState('');
+  const [staffMobile, setStaffMobile] = useState('');
+  const [staffRole, setStaffRole] = useState<UserRole>('CASHIER');
+  const [staffPin, setStaffPin] = useState('');
+  const [editingPinUserId, setEditingPinUserId] = useState<number | null>(null);
+  const [editingPinValue, setEditingPinValue] = useState<string>('');
+
+  const storeStaffList = availableUsers.filter(
+    (u) => u.storeId === activeStore.id || (!u.storeId && activeStore.id === 1)
+  );
+
   // Sync state whenever active store changes
   useEffect(() => {
     setStoreName(activeStore.name);
@@ -101,6 +148,7 @@ export const SettingsPage: React.FC = () => {
     setPincode(activeStore.pincode || '');
     setUpiId(activeStore.upiId || '');
     setThermalFooter(activeStore.thermalFooter || '');
+    setNewOwnerPin(activeStore.ownerPin || '1234');
   }, [activeStore]);
 
   useEffect(() => {
@@ -128,9 +176,10 @@ export const SettingsPage: React.FC = () => {
   const handleSaveStoreProfile = (e: React.FormEvent) => {
     e.preventDefault();
     if (!storeName.trim()) {
-      alert('Store name cannot be empty.');
+      setStoreErrorMsg('Store name cannot be empty.');
       return;
     }
+    setStoreErrorMsg(null);
 
     updateActiveStore({
       name: storeName.trim(),
@@ -162,9 +211,10 @@ export const SettingsPage: React.FC = () => {
   const handleRegisterNewShop = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newShopForm.name.trim()) {
-      alert('Please enter a business or shop trade name.');
+      setNewShopError('Please enter a business or shop trade name.');
       return;
     }
+    setNewShopError(null);
 
     // Auto extract state code from GSTIN if 15 chars provided
     let extractedStateCode = newShopForm.stateCode || '27';
@@ -216,6 +266,59 @@ export const SettingsPage: React.FC = () => {
     setTimeout(() => setStoreSaveSuccess(null), 4000);
   };
 
+  const handleAddStaffMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPin = staffPin.replace(/\D/g, '');
+    if (!staffFullName.trim() || !staffMobile.trim()) {
+      setStoreErrorMsg('Please enter staff name and mobile number.');
+      return;
+    }
+    if (cleanPin.length !== 4) {
+      setStoreErrorMsg('Staff login PIN must be 4 digits.');
+      return;
+    }
+    setStoreErrorMsg(null);
+    const created = addStaffUser({
+      fullName: staffFullName.trim(),
+      mobile: staffMobile.trim(),
+      role: staffRole,
+      pin: cleanPin,
+      storeId: activeStore.id,
+    });
+    api.addAuditLog(
+      'STAFF_ADDED',
+      'SECURITY',
+      String(created.id),
+      `Added ${created.role} "${created.fullName}" with 4-digit PIN to ${activeStore.name}`,
+      'SETTINGS_CONSOLE'
+    );
+    setStaffFullName('');
+    setStaffMobile('');
+    setStaffPin('');
+    setStoreSaveSuccess(`Added ${created.fullName} (${created.role}) to ${activeStore.name}!`);
+    setTimeout(() => setStoreSaveSuccess(null), 3500);
+  };
+
+  const handleUpdateMasterPin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPin = newOwnerPin.replace(/\D/g, '');
+    if (cleanPin.length !== 4) {
+      setStoreErrorMsg('Owner Master PIN must be exactly 4 digits.');
+      return;
+    }
+    setStoreErrorMsg(null);
+    updateOwnerMasterPin(cleanPin);
+    api.addAuditLog(
+      'OWNER_PIN_CHANGED',
+      'SECURITY',
+      String(activeStore.id),
+      `Updated Owner Master PIN for ${activeStore.name}`,
+      'MASTER_PIN_CHANGE'
+    );
+    setStoreSaveSuccess('Owner Master PIN updated successfully!');
+    setTimeout(() => setStoreSaveSuccess(null), 3500);
+  };
+
   const handleKeyCapture = (id: string, e: React.KeyboardEvent) => {
     e.preventDefault();
     let combo = '';
@@ -252,6 +355,22 @@ export const SettingsPage: React.FC = () => {
         )}
       </div>
 
+      {storeErrorMsg && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between animate-in fade-in">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" strokeWidth={1.75} />
+            <span>{storeErrorMsg}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setStoreErrorMsg(null)}
+            className="p-0.5 text-rose-500 hover:text-rose-700"
+          >
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
+
       {storeSaveSuccess && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2 animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
@@ -282,6 +401,17 @@ export const SettingsPage: React.FC = () => {
         >
           <Store className="w-4 h-4" />
           <span>Shop Registration &amp; Receipt Profile</span>
+        </button>
+        <button
+          onClick={() => setActiveSubTab('STAFF_ACCOUNT')}
+          className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold transition ${
+            activeSubTab === 'STAFF_ACCOUNT'
+              ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
+              : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+          }`}
+        >
+          <KeyRound className="w-4 h-4" />
+          <span>Staff PINs &amp; Session Lock</span>
         </button>
         <button
           onClick={() => setActiveSubTab('TAX')}
@@ -636,6 +766,290 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
+      {/* STAFF ACCOUNTS, PINs & SHOP SESSION MANAGEMENT TAB */}
+      {activeSubTab === 'STAFF_ACCOUNT' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left: Add Staff & List Cashiers/Managers (7 cols) */}
+          <div className="lg:col-span-7 space-y-5">
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-4">
+              <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <UserPlus className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-gray-900">
+                    Add Counter Cashier / Manager ({activeStore.name})
+                  </h3>
+                  <p className="text-[11px] text-gray-500">
+                    Provision individual 4-digit terminal login PINs for store staff
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleAddStaffMember} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Staff Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={staffFullName}
+                    onChange={(e) => setStaffFullName(e.target.value)}
+                    placeholder="e.g. Rohan Deshpande"
+                    className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-gray-900 font-medium focus:bg-white focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Mobile Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={10}
+                    value={staffMobile}
+                    onChange={(e) => setStaffMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="98XXXXXXXX"
+                    className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-mono text-gray-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Staff Role</label>
+                  <select
+                    value={staffRole}
+                    onChange={(e) => setStaffRole(e.target.value as UserRole)}
+                    className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-gray-900 font-semibold focus:bg-white focus:border-blue-600 focus:outline-none"
+                  >
+                    <option value="CASHIER">Counter Cashier</option>
+                    <option value="MANAGER">Store Manager</option>
+                    <option value="ACCOUNTANT">Accountant</option>
+                    <option value="TAILOR">Tailor Master</option>
+                    <option value="INVENTORY_MANAGER">Inventory Manager</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">4-Digit Login PIN *</label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    required
+                    maxLength={4}
+                    value={staffPin}
+                    onChange={(e) => setStaffPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="4 digits (e.g. 2580)"
+                    className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-mono font-bold text-gray-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2 flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>Add Staff Terminal Account</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-blue-600" />
+                  <h3 className="font-bold text-sm text-gray-900">
+                    Active Staff &amp; Login PINs ({storeStaffList.length})
+                  </h3>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {storeStaffList.map((staff) => {
+                  const isSelf = user?.id === staff.id;
+                  const isEditing = editingPinUserId === staff.id;
+                  return (
+                    <div
+                      key={staff.id}
+                      className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-gray-900 flex items-center gap-2">
+                          <span>{staff.fullName}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                            {staff.role}
+                          </span>
+                          {isSelf && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              Active
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-gray-500 font-mono mt-0.5">
+                          @{staff.username} • Mobile: {staff.mobile} • PIN:{' '}
+                          <span className="text-gray-800 font-bold">
+                            {staff.pin ? '••••' : '1234'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {isEditing ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={4}
+                              value={editingPinValue}
+                              onChange={(e) =>
+                                setEditingPinValue(e.target.value.replace(/\D/g, '').slice(0, 4))
+                              }
+                              placeholder="New PIN"
+                              className="w-20 px-2 py-1 rounded-lg bg-white border border-blue-400 font-mono font-bold text-xs text-center"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingPinValue.length === 4) {
+                                  updateUserPin(staff.id, editingPinValue);
+                                  setEditingPinUserId(null);
+                                  setEditingPinValue('');
+                                  setStoreSaveSuccess(`Updated 4-digit PIN for ${staff.fullName}.`);
+                                  setTimeout(() => setStoreSaveSuccess(null), 3000);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingPinUserId(null)}
+                              className="px-2 py-1 rounded-lg bg-gray-200 text-gray-700 font-bold text-[11px]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPinUserId(staff.id);
+                              setEditingPinValue(staff.pin || '1234');
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 font-bold text-[11px]"
+                          >
+                            Change PIN
+                          </button>
+                        )}
+
+                        {!isSelf && staff.role !== 'OWNER' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`Remove staff account "${staff.fullName}"?`)) {
+                                removeStaffUser(staff.id);
+                                setStoreSaveSuccess(`Removed ${staff.fullName} from store terminals.`);
+                                setTimeout(() => setStoreSaveSuccess(null), 3000);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition"
+                            title="Remove staff member"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Owner Master PIN & Shop Session Controls (5 cols) */}
+          <div className="lg:col-span-5 space-y-5">
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-4">
+              <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
+                <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-gray-900">Owner Master PIN</h3>
+                  <p className="text-[11px] text-gray-500">
+                    Controls Owner login and sensitive invoice/stock override approvals
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleUpdateMasterPin} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">
+                    4-Digit Owner Master PIN
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={newOwnerPin}
+                    onChange={(e) => setNewOwnerPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="••••"
+                    className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-mono font-bold text-sm tracking-[0.35em] text-gray-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition"
+                >
+                  Update Owner Master PIN
+                </button>
+              </form>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-4 text-xs">
+              <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <Store className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-gray-900">Shop Session &amp; Workspace Switch</h3>
+                  <p className="text-[11px] text-gray-500">
+                    Switch active registered shop or lock the terminal gate
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">Active Shop Workspace</label>
+                <select
+                  value={activeStore.id}
+                  onChange={(e) => {
+                    switchActiveStore(Number(e.target.value));
+                    setStoreSaveSuccess('Switched active shop workspace!');
+                    setTimeout(() => setStoreSaveSuccess(null), 3000);
+                  }}
+                  className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-semibold text-gray-900"
+                >
+                  {registeredStores.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name} ({st.city || st.branch})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Lock shop session and return to Single-Shop Login Gate?')) {
+                    logout();
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center justify-center gap-2 transition"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Lock Terminal / Switch Shop Session</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TAX CONFIGURATION TAB */}
       {activeSubTab === 'TAX' && (
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-5 max-w-2xl">
@@ -813,7 +1227,22 @@ export const SettingsPage: React.FC = () => {
       {/* MODAL: REGISTER WHOLE NEW SHOP / OUTLET */}
       {showRegisterShopModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl border border-gray-200 shadow-2xl w-full max-w-xl overflow-hidden p-6 space-y-5">
+          <div ref={registerShopModalRef} className="bg-white rounded-3xl border border-gray-200 shadow-2xl w-full max-w-xl overflow-hidden p-6 space-y-5">
+            {newShopError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.75} />
+                  <span>{newShopError}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setNewShopError(null)}
+                  className="p-0.5 text-rose-500 hover:text-rose-700"
+                >
+                  <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            )}
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">

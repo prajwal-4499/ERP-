@@ -51,6 +51,7 @@ if (!gotTheLock) {
   function createWindow() {
     const savedState = loadWindowState();
 
+    const iconCandidate = path.join(__dirname, '../public/vite.svg');
     mainWindow = new BrowserWindow({
       width: savedState.width || 1366,
       height: savedState.height || 768,
@@ -58,8 +59,8 @@ if (!gotTheLock) {
       y: savedState.y,
       minWidth: 1024,
       minHeight: 650,
-      title: 'Shravani Collection & New SK Telors - ERP & POS',
-      icon: path.join(__dirname, '../public/vite.svg'),
+      title: 'Cloth Shop ERP & POS Desktop System',
+      icon: fs.existsSync(iconCandidate) ? iconCandidate : undefined,
       autoHideMenuBar: true,
       webPreferences: {
         nodeIntegration: false,
@@ -102,9 +103,35 @@ if (!gotTheLock) {
       return { action: 'allow' };
     });
 
-    // Save window state on move and resize
+    // Prevent Electron window navigation to external https://wa.me or http URLs
+    mainWindow.webContents.on('will-navigate', (event, url) => {
+      if (url.startsWith('https://wa.me') || (url.startsWith('https://') && !url.startsWith('http://localhost'))) {
+        event.preventDefault();
+        shell.openExternal(url);
+      }
+    });
+
+    // Honor renderer beforeunload when active POS cart has unsaved items
+    mainWindow.webContents.on('will-prevent-unload', (event) => {
+      const choice = dialog.showMessageBoxSync(mainWindow, {
+        type: 'warning',
+        buttons: ['Stay in POS', 'Close Anyway'],
+        defaultId: 0,
+        cancelId: 0,
+        title: 'Unsaved POS Cart Items',
+        message: 'You have active items in the POS billing cart.',
+        detail: 'Closing the application now will discard your active cart unless you hold the bill (F10) first.',
+      });
+      if (choice === 1) {
+        event.preventDefault();
+      }
+    });
+
+    // Save window state on move, resize, maximize, unmaximize, and close
     mainWindow.on('resize', saveWindowState);
     mainWindow.on('move', saveWindowState);
+    mainWindow.on('maximize', saveWindowState);
+    mainWindow.on('unmaximize', saveWindowState);
     mainWindow.on('close', saveWindowState);
 
     const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;

@@ -1,5 +1,6 @@
 package com.clothshop.erp.model;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -100,6 +101,13 @@ public class Invoice {
     @OneToMany(mappedBy = "invoice", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<InvoiceItem> items = new ArrayList<>();
 
+    @Transient
+    private BigDecimal splitCashAmount;
+
+    @Transient
+    private BigDecimal splitCreditAmount;
+
+    @JsonFormat(pattern = "yyyy-MM-dd['T'][' ']HH:mm:ss")
     private LocalDateTime createdAt = LocalDateTime.now();
     private LocalDateTime updatedAt = LocalDateTime.now();
 
@@ -206,4 +214,10 @@ public class Invoice {
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    public BigDecimal getSplitCashAmount() { return splitCashAmount; }
+    public void setSplitCashAmount(BigDecimal splitCashAmount) { this.splitCashAmount = splitCashAmount; }
+
+    public BigDecimal getSplitCreditAmount() { return splitCreditAmount; }
+    public void setSplitCreditAmount(BigDecimal splitCreditAmount) { this.splitCreditAmount = splitCreditAmount; }
 }

@@ -10,6 +10,8 @@ export interface User {
   branchId: number;
   branchName: string;
   active: boolean;
+  pin?: string;
+  storeId?: number;
 }
 
 export interface ProductVariant {
@@ -153,7 +155,9 @@ export interface Invoice {
 export interface StoreProfile {
   id: number;
   name: string;
+  ownerName?: string;
   branch: string;
+  city?: string;
   tagline?: string;
   gstin: string;
   phone: string;
@@ -163,6 +167,8 @@ export interface StoreProfile {
   stateName: string; // e.g. "Maharashtra"
   pincode?: string;
   upiId?: string;
+  ownerPin?: string;
+  openingCash?: number;
   thermalFooter?: string;
   createdAt?: string;
 }
@@ -210,12 +216,14 @@ export interface Customer {
   phone: string;
   email?: string;
   address?: string;
+  city?: string;
   customerGroup?: string;
   creditLimit: number;
   outstandingBalance: number;
   loyaltyPoints: number;
   birthday?: string;
   anniversary?: string;
+  dueDate?: string;
   notes?: string;
   createdAt: string;
 }
@@ -242,10 +250,26 @@ export interface Supplier {
   gstin?: string;
   contactPerson?: string;
   address?: string;
+  city?: string;
   paymentTerms?: string;
+  creditLimit?: number;
   outstandingPayable: number;
+  dueDate?: string;
+  notes?: string;
   active: boolean;
   createdAt: string;
+}
+
+export interface CommunicationLog {
+  id: number;
+  recipientName: string;
+  phone: string;
+  partyType: 'CUSTOMER' | 'SUPPLIER' | 'SYSTEM';
+  amountReminded?: number;
+  messagePreview: string;
+  timestamp: string;
+  source: 'WhatsApp Alert Center' | 'Khata Ledger' | 'POS' | 'System';
+  status: 'SENT' | 'DELIVERED' | 'READ';
 }
 
 export interface SupplierLedgerEntry {

@@ -17,6 +17,8 @@ import {
   Clock,
   Timer,
   Flame,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import { Invoice } from '../../types';
 import { api } from '../../services/api';
@@ -33,9 +35,10 @@ export const ReportsPage: React.FC = () => {
   const [agingStock, setAgingStock] = useState<any[]>([]);
   const [selectedAgingDays, setSelectedAgingDays] = useState<number>(60);
 
-  // Modals
+  // Modals & notifications
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [editInvoiceTarget, setEditInvoiceTarget] = useState<Invoice | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   useEffect(() => {
     loadInvoices();
@@ -99,7 +102,8 @@ export const ReportsPage: React.FC = () => {
             content: csvContent,
           });
           if (res?.success) {
-            alert(`Report exported successfully to: ${saveRes.filePath}`);
+            setExportNotice(`Report exported successfully to: ${saveRes.filePath}`);
+            setTimeout(() => setExportNotice(null), 5000);
             return;
           }
         } else {
@@ -176,6 +180,22 @@ export const ReportsPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {exportNotice && (
+        <div className="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" strokeWidth={1.75} />
+            <span>{exportNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setExportNotice(null)}
+            className="p-0.5 text-emerald-600 hover:text-emerald-800"
+          >
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
 
       {/* Report Switcher Tabs */}
       <div className="flex flex-wrap gap-2 p-1.5 bg-white rounded-2xl border border-gray-200 shadow-sm text-xs">

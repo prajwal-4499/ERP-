@@ -58,6 +58,8 @@ export const POSPage: React.FC<POSPageProps> = () => {
     applyCreditNote,
     activeCreditNote,
     setSalesmanName,
+    returnRefInvoiceNumber,
+    setReturnRefInvoiceNumber,
   } = useCartStore();
 
   const totals = getTotals();
@@ -79,6 +81,9 @@ export const POSPage: React.FC<POSPageProps> = () => {
   // Salesman Selection
   const [selectedSalesman, setSelectedSalesman] = useState<string>(SALES_STAFF[0].name);
 
+  // Inline POS notification / validation banner (replaces browser alert())
+  const [posAlert, setPosAlert] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
+
   // Store Credit Note Input
   const [creditNoteInput, setCreditNoteInput] = useState<string>('');
   const [creditNoteError, setCreditNoteError] = useState<string>('');
@@ -96,7 +101,6 @@ export const POSPage: React.FC<POSPageProps> = () => {
   const [foundInvoices, setFoundInvoices] = useState<Invoice[]>([]);
   const [selectedExchangeInvoice, setSelectedExchangeInvoice] = useState<Invoice | null>(null);
   const [exchangeReason, setExchangeReason] = useState('Size / Fit Exchange');
-  const [returnRefInvoice, setReturnRefInvoice] = useState<string>('');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const productListRef = useRef<HTMLDivElement>(null);
@@ -105,6 +109,15 @@ export const POSPage: React.FC<POSPageProps> = () => {
     isOpen: showExchangeModal,
     onClose: () => {
       setShowExchangeModal(false);
+      searchInputRef.current?.focus();
+    },
+    returnFocusSelector: '#pos-barcode-search',
+  });
+
+  const recentInvoicesModalRef = useFocusTrap<HTMLDivElement>({
+    isOpen: showRecentInvoicesModal,
+    onClose: () => {
+      setShowRecentInvoicesModal(false);
       searchInputRef.current?.focus();
     },
     returnFocusSelector: '#pos-barcode-search',
@@ -124,13 +137,18 @@ export const POSPage: React.FC<POSPageProps> = () => {
     searchInputRef.current?.focus();
   }, []);
 
-  // Sync / Reset customTotal when items change to prevent stale discount calculations
+  // Reset negotiated customTotal whenever cart items or quantities/discounts change
+  const itemsSignature = items
+    .map((i) => `${i.variantId}:${i.isReturn ? 1 : 0}:${i.quantity}:${i.discount}:${i.discountType}`)
+    .join('|');
+
   useEffect(() => {
+    setCustomTotal('');
     if (items.length === 0) {
-      setCustomTotal('');
       setDiscountValue('');
+      setBillDiscount(0, 'FLAT');
     }
-  }, [items.length]);
+  }, [itemsSignature, items.length]);
 
   // Unsaved Cart Guard: Warn on window close if items are present
   useEffect(() => {
@@ -254,15 +272,18 @@ export const POSPage: React.FC<POSPageProps> = () => {
     }
   };
 
-  // Add Item to cart with negative stock check
+  // Add Item to cart with inline negative stock guardrail
   const handleAddItemToCart = (variant: ProductVariant, qty: number = 1, isReturn: boolean = false) => {
     const res = addItem(variant, qty, isReturn, selectedSalesman);
     if (res && !res.success) {
-      alert(`⚠️ Stock Warning: ${res.error}`);
+      setPosAlert({ type: 'warning', text: res.error || 'Insufficient stock available.' });
+      setTimeout(() => setPosAlert(null), 4000);
+    } else {
+      setPosAlert(null);
     }
   };
 
-  // Keyboard navigation on search input
+  // Keyboard navigation & rapid barcode scanning on search input
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -272,12 +293,27 @@ export const POSPage: React.FC<POSPageProps> = () => {
       setSelectedProductIndex((prev) => Math.max(0, prev - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (filteredVariants[selectedProductIndex]) {
-        handleAddItemToCart(filteredVariants[selectedProductIndex], 1);
-        setSearchInput('');
-        setSelectedProductIndex(0);
-        searchInputRef.current?.focus();
+      const rawScan = searchInput.trim();
+      const exactMatch = rawScan
+        ? allVariants.find(
+            (v) =>
+              v.barcode.toLowerCase() === rawScan.toLowerCase() ||
+              v.sku.toLowerCase() === rawScan.toLowerCase()
+          )
+        : undefined;
+      const targetVariant = exactMatch || filteredVariants[selectedProductIndex];
+
+      // Clear input immediately so rapid consecutive barcode scans never concatenate
+      setSearchInput('');
+      setSelectedProductIndex(0);
+
+      if (targetVariant) {
+        handleAddItemToCart(targetVariant, targetVariant.unitType === 'METER' ? 1.0 : 1);
       }
+
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+      });
     }
   };
 
@@ -338,7 +374,7 @@ export const POSPage: React.FC<POSPageProps> = () => {
       hsnCode: item.hsnCode || '6205',
     };
 
-    setReturnRefInvoice(selectedExchangeInvoice?.invoiceNumber || '');
+    setReturnRefInvoiceNumber(selectedExchangeInvoice?.invoiceNumber || '');
     addItem(returnVar, 1, true, selectedSalesman);
     setShowExchangeModal(false);
   };
@@ -352,7 +388,7 @@ export const POSPage: React.FC<POSPageProps> = () => {
 
     // Check if returns exceed purchases => Credit Note to be issued
     const netPayable = totals.taxableAmount + totals.taxAmount - totals.returnTotal - totals.creditNoteRedeemed;
-    const creditNoteToIssue = netPayable < 0 ? Math.round(Math.abs(netPayable)) : 0;
+    const creditNoteToIssue = netPayable < 0 ? Number(Math.abs(netPayable).toFixed(2)) : 0;
 
     // Effective grand total
     let effectiveGrandTotal = customTotal !== '' ? Number(customTotal) : totals.grandTotal;
@@ -361,6 +397,20 @@ export const POSPage: React.FC<POSPageProps> = () => {
     }
 
     const pMode: PaymentMode = paymentMode === 'Credit' ? 'CREDIT' : 'CASH';
+
+    if (pMode === 'CREDIT') {
+      if (!selectedCustomer) {
+        setPosAlert({ type: 'error', text: 'Select a Customer before completing a Credit / Khata bill.' });
+        return;
+      }
+      if (selectedCustomer.outstandingBalance + effectiveGrandTotal > selectedCustomer.creditLimit) {
+        setPosAlert({
+          type: 'error',
+          text: `Credit limit exceeded! Limit: ₹${selectedCustomer.creditLimit.toLocaleString('en-IN')}, Current Due: ₹${selectedCustomer.outstandingBalance.toLocaleString('en-IN')}`,
+        });
+        return;
+      }
+    }
 
     const newInvoice: Invoice = {
       id: Date.now(),
@@ -387,12 +437,13 @@ export const POSPage: React.FC<POSPageProps> = () => {
       paymentMode: pMode,
       paidAmount: pMode === 'CREDIT' ? 0 : effectiveGrandTotal,
       balanceAmount: pMode === 'CREDIT' ? effectiveGrandTotal : 0,
-      returnRefInvoiceNumber: returnRefInvoice || undefined,
+      returnRefInvoiceNumber: returnRefInvoiceNumber || undefined,
       creditNoteIssued: creditNoteToIssue > 0 ? creditNoteToIssue : undefined,
       creditNoteRedeemed: totals.creditNoteRedeemed > 0 ? totals.creditNoteRedeemed : undefined,
       createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
       items: items.map((i, idx) => ({
         id: idx + 1,
+        variantId: i.variantId,
         articleName: i.articleName,
         sku: i.sku,
         barcode: i.barcode,
@@ -401,6 +452,7 @@ export const POSPage: React.FC<POSPageProps> = () => {
         quantity: i.quantity,
         unitPrice: i.unitPrice,
         discount: i.discount,
+        discountType: i.discountType,
         totalAmount: i.isReturn ? -i.total : i.total,
         unitType: i.unitType || 'PCS',
         hsnCode: i.hsnCode || '6205',
@@ -409,17 +461,17 @@ export const POSPage: React.FC<POSPageProps> = () => {
       })),
     };
 
-    // Save to local storage / API
-    await api.createInvoice(newInvoice);
-    const updated = await api.getInvoices();
-    setRecentInvoices(updated);
-
-    // Refresh existing customers in case outstanding balance was updated
-    const updatedCusts = await api.getCustomers();
-    setExistingCustomers(updatedCusts);
-
-    // Open Bill Review Modal directly
-    setReviewInvoice(newInvoice);
+    try {
+      const created = await api.createInvoice(newInvoice);
+      const updated = await api.getInvoices();
+      setRecentInvoices(updated);
+      const updatedCusts = await api.getCustomers();
+      setExistingCustomers(updatedCusts);
+      setPosAlert(null);
+      setReviewInvoice(created);
+    } catch (err: any) {
+      setPosAlert({ type: 'error', text: err?.message || 'Unable to generate invoice.' });
+    }
   };
 
   const handleCloseReview = () => {
@@ -431,7 +483,7 @@ export const POSPage: React.FC<POSPageProps> = () => {
     setShowCustomerDropdown(false);
     setDiscountValue('');
     setCustomTotal('');
-    setReturnRefInvoice('');
+    setReturnRefInvoiceNumber('');
     searchInputRef.current?.focus();
   };
 
@@ -488,6 +540,27 @@ export const POSPage: React.FC<POSPageProps> = () => {
           </button>
         </div>
       </div>
+
+      {/* Inline Stock / Validation Banner */}
+      {posAlert && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            posAlert.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-700'
+              : posAlert.type === 'warning'
+              ? 'bg-amber-50 border-amber-200 text-amber-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{posAlert.text}</span>
+          </div>
+          <button type="button" onClick={() => setPosAlert(null)} className="p-0.5 hover:opacity-75">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Main 2-Column POS Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -580,9 +653,9 @@ export const POSPage: React.FC<POSPageProps> = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <h2 className="text-base font-bold text-[#111827]">Current sale</h2>
-              {returnRefInvoice && (
+              {returnRefInvoiceNumber && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                  Ref: {returnRefInvoice}
+                  Ref: {returnRefInvoiceNumber}
                 </span>
               )}
             </div>
@@ -679,7 +752,7 @@ export const POSPage: React.FC<POSPageProps> = () => {
                         onClick={() => setShowCustomerDropdown(false)}
                         className="text-gray-400 hover:text-gray-700"
                       >
-                        ✕
+                        <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     {existingCustomers
@@ -777,7 +850,10 @@ export const POSPage: React.FC<POSPageProps> = () => {
                               onClick={() => {
                                 const step = isFabric ? 0.25 : 1;
                                 const nextVal = Math.max(0, item.quantity - step);
-                                updateQuantity(item.variantId, Number(nextVal.toFixed(2)));
+                                const res = updateQuantity(item.variantId, Number(nextVal.toFixed(2)));
+                                if (!res.success && res.error) {
+                                  setPosAlert({ type: 'warning', text: res.error });
+                                }
                               }}
                               className="px-2 py-1 text-gray-500 hover:bg-gray-100 transition"
                             >
@@ -789,13 +865,16 @@ export const POSPage: React.FC<POSPageProps> = () => {
                                 step="0.25"
                                 min="0.1"
                                 value={item.quantity}
-                                onChange={(e) =>
-                                  updateQuantity(item.variantId, parseFloat(e.target.value) || 0)
-                                }
-                                className="w-12 text-center font-semibold text-gray-800 text-xs focus:outline-none"
+                                onChange={(e) => {
+                                  const res = updateQuantity(item.variantId, parseFloat(e.target.value) || 0);
+                                  if (!res.success && res.error) {
+                                    setPosAlert({ type: 'warning', text: res.error });
+                                  }
+                                }}
+                                className="w-12 text-center font-semibold text-gray-800 text-xs tabular-nums focus:outline-none"
                               />
                             ) : (
-                              <span className="w-6 text-center font-semibold text-gray-800 text-xs">
+                              <span className="w-6 text-center font-semibold text-gray-800 text-xs tabular-nums">
                                 {item.quantity}
                               </span>
                             )}
@@ -804,7 +883,10 @@ export const POSPage: React.FC<POSPageProps> = () => {
                               onClick={() => {
                                 const step = isFabric ? 0.25 : 1;
                                 const nextVal = item.quantity + step;
-                                updateQuantity(item.variantId, Number(nextVal.toFixed(2)));
+                                const res = updateQuantity(item.variantId, Number(nextVal.toFixed(2)));
+                                if (!res.success && res.error) {
+                                  setPosAlert({ type: 'warning', text: res.error });
+                                }
                               }}
                               className="px-2 py-1 text-gray-500 hover:bg-gray-100 transition"
                             >
@@ -821,22 +903,38 @@ export const POSPage: React.FC<POSPageProps> = () => {
                           {isRet ? '-' : ''}₹{(item.unitPrice * item.quantity).toFixed(2)}
                         </td>
 
-                        {/* Item Discount Input */}
+                        {/* Item Discount Input (Flat ₹ / Percentage %) */}
                         <td className="p-3 text-center">
                           {!isRet && (
-                            <input
-                              type="number"
-                              placeholder="0.00"
-                              value={item.discount || ''}
-                              onChange={(e) =>
-                                updateItemDiscount(
-                                  item.variantId,
-                                  Number(e.target.value) || 0,
-                                  item.discountType
-                                )
-                              }
-                              className="w-16 p-1 text-center text-xs rounded border border-gray-300 text-gray-800 focus:outline-none"
-                            />
+                            <div className="inline-flex items-center border border-gray-300 rounded overflow-hidden bg-white">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateItemDiscount(
+                                    item.variantId,
+                                    item.discount,
+                                    item.discountType === 'PERCENT' ? 'FLAT' : 'PERCENT'
+                                  )
+                                }
+                                className="px-1.5 py-1 bg-gray-100 hover:bg-gray-200 text-[10px] font-bold text-gray-700 border-r border-gray-300"
+                                title="Toggle Flat ₹ vs Percent %"
+                              >
+                                {item.discountType === 'PERCENT' ? '%' : '₹'}
+                              </button>
+                              <input
+                                type="number"
+                                placeholder="0.00"
+                                value={item.discount || ''}
+                                onChange={(e) =>
+                                  updateItemDiscount(
+                                    item.variantId,
+                                    Number(e.target.value) || 0,
+                                    item.discountType
+                                  )
+                                }
+                                className="w-14 p-1 text-center text-xs text-gray-800 tabular-nums focus:outline-none"
+                              />
+                            </div>
                           )}
                         </td>
 
@@ -998,8 +1096,8 @@ export const POSPage: React.FC<POSPageProps> = () => {
                   Return value exceeds new purchase. Customer will receive a 90-day redeemable voucher.
                 </div>
               </div>
-              <div className="text-base font-extrabold font-mono text-amber-900">
-                ₹{Math.round(totals.returnTotal - (totals.taxableAmount + totals.taxAmount))}
+              <div className="text-base font-extrabold font-mono tabular-nums text-amber-900">
+                ₹{Number((totals.returnTotal - (totals.taxableAmount + totals.taxAmount)).toFixed(2)).toLocaleString('en-IN')}
               </div>
             </div>
           )}
@@ -1095,9 +1193,15 @@ export const POSPage: React.FC<POSPageProps> = () => {
             setPaymentModalMode(null);
             searchInputRef.current?.focus();
           }}
-          onInvoiceCreated={(createdInv) => {
+          onInvoiceCreated={async (createdInv) => {
             setPaymentModalMode(null);
             setReviewInvoice(createdInv);
+            const [updatedInvs, updatedCusts] = await Promise.all([
+              api.getInvoices(),
+              api.getCustomers(),
+            ]);
+            setRecentInvoices(updatedInvs);
+            setExistingCustomers(updatedCusts);
           }}
         />
       )}
@@ -1218,7 +1322,10 @@ export const POSPage: React.FC<POSPageProps> = () => {
       {/* Recent Invoices & PIN 1234 Edit Drawer/Modal */}
       {showRecentInvoicesModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl border border-gray-200 shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+          <div
+            ref={recentInvoicesModalRef}
+            className="bg-white rounded-3xl border border-gray-200 shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+          >
             <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-gray-50/80">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">

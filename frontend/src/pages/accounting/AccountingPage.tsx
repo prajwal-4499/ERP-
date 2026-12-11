@@ -163,11 +163,16 @@ export const AccountingPage: React.FC = () => {
                       : 'text-amber-600'
                   }`}
                 >
-                  {actualCashInput - cashShift.expectedCash === 0
-                    ? '✓ Balanced (Zero Difference)'
-                    : `Difference: ₹${actualCashInput - cashShift.expectedCash} (${
+                  {actualCashInput - cashShift.expectedCash === 0 ? (
+                    <span className="inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      Balanced (Zero Difference)
+                    </span>
+                  ) : (
+                    `Difference: ₹${(actualCashInput - cashShift.expectedCash).toLocaleString('en-IN')} (${
                         actualCashInput - cashShift.expectedCash < 0 ? 'Shortage' : 'Excess'
-                      })`}
+                      })`
+                  )}
                 </span>
               </div>
 
@@ -182,8 +187,9 @@ export const AccountingPage: React.FC = () => {
               </div>
 
               {shiftReconciled && (
-                <div className="p-3 text-center text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl font-bold">
-                  ✓ Shift successfully reconciled and audited!
+                <div className="p-3 flex items-center justify-center gap-1.5 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl font-bold">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                  Shift successfully reconciled and audited!
                 </div>
               )}
             </form>

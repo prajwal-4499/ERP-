@@ -25,6 +25,9 @@ public class Customer {
     @Column(columnDefinition = "TEXT")
     private String address;
 
+    @Column(length = 100)
+    private String city;
+
     @Column(length = 50)
     private String customerGroup = "Retail";
 
@@ -38,6 +41,10 @@ public class Customer {
 
     private LocalDate birthday;
     private LocalDate anniversary;
+    private LocalDate dueDate;
+
+    @Column(columnDefinition = "TEXT")
+    private String notes;
 
     private Long storeId = 1L;
 
@@ -60,6 +67,9 @@ public class Customer {
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
 
+    public String getCity() { return city; }
+    public void setCity(String city) { this.city = city; }
+
     public String getCustomerGroup() { return customerGroup; }
     public void setCustomerGroup(String customerGroup) { this.customerGroup = customerGroup; }
 
@@ -77,6 +87,12 @@ public class Customer {
 
     public LocalDate getAnniversary() { return anniversary; }
     public void setAnniversary(LocalDate anniversary) { this.anniversary = anniversary; }
+
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
 
     public Long getStoreId() { return storeId; }
     public void setStoreId(Long storeId) { this.storeId = storeId; }

@@ -1,11 +1,16 @@
 package com.clothshop.erp.controller;
 
 import com.clothshop.erp.model.AuditLog;
+import com.clothshop.erp.model.StoreProfile;
 import com.clothshop.erp.model.SystemSetting;
+import com.clothshop.erp.model.User;
 import com.clothshop.erp.repository.AuditLogRepository;
+import com.clothshop.erp.repository.StoreProfileRepository;
 import com.clothshop.erp.repository.SystemSettingRepository;
+import com.clothshop.erp.repository.UserRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,10 +25,20 @@ public class AdminController {
 
     private final AuditLogRepository auditLogRepository;
     private final SystemSettingRepository settingRepository;
+    private final StoreProfileRepository storeProfileRepository;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
-    public AdminController(AuditLogRepository auditLogRepository, SystemSettingRepository settingRepository) {
+    public AdminController(AuditLogRepository auditLogRepository,
+                           SystemSettingRepository settingRepository,
+                           StoreProfileRepository storeProfileRepository,
+                           UserRepository userRepository,
+                           PasswordEncoder passwordEncoder) {
         this.auditLogRepository = auditLogRepository;
         this.settingRepository = settingRepository;
+        this.storeProfileRepository = storeProfileRepository;
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @GetMapping("/audit-logs")
@@ -39,6 +54,23 @@ public class AdminController {
         String module = payload.getOrDefault("module", "SECURITY");
 
         boolean isValid = pin != null && (pin.equals("1234") || pin.equals("9999"));
+        if (!isValid && pin != null && !pin.isEmpty()) {
+            for (StoreProfile sp : storeProfileRepository.findAll()) {
+                if (pin.equals(sp.getOwnerPin())) {
+                    isValid = true;
+                    break;
+                }
+            }
+            if (!isValid) {
+                for (User u : userRepository.findAll()) {
+                    boolean isPrivileged = u.getRoles().contains("ROLE_OWNER") || u.getRoles().contains("ROLE_MANAGER");
+                    if (isPrivileged && u.getPinHash() != null && passwordEncoder.matches(pin, u.getPinHash())) {
+                        isValid = true;
+                        break;
+                    }
+                }
+            }
+        }
 
         AuditLog log = new AuditLog();
         log.setUsername("operator");

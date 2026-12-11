@@ -1,9 +1,11 @@
 package com.clothshop.erp.controller;
 
 import com.clothshop.erp.model.AuditLog;
+import com.clothshop.erp.model.CashShift;
 import com.clothshop.erp.model.Customer;
 import com.clothshop.erp.model.CustomerLedger;
 import com.clothshop.erp.repository.AuditLogRepository;
+import com.clothshop.erp.repository.CashShiftRepository;
 import com.clothshop.erp.repository.CustomerLedgerRepository;
 import com.clothshop.erp.repository.CustomerRepository;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +17,7 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @RestController
@@ -25,13 +28,16 @@ public class CustomerController {
     private final CustomerRepository customerRepository;
     private final CustomerLedgerRepository ledgerRepository;
     private final AuditLogRepository auditLogRepository;
+    private final CashShiftRepository cashShiftRepository;
 
     public CustomerController(CustomerRepository customerRepository,
                               CustomerLedgerRepository ledgerRepository,
-                              AuditLogRepository auditLogRepository) {
+                              AuditLogRepository auditLogRepository,
+                              CashShiftRepository cashShiftRepository) {
         this.customerRepository = customerRepository;
         this.ledgerRepository = ledgerRepository;
         this.auditLogRepository = auditLogRepository;
+        this.cashShiftRepository = cashShiftRepository;
     }
 
     @GetMapping
@@ -94,13 +100,20 @@ public class CustomerController {
     @PostMapping("/{id}/transactions")
     @Transactional
     public ResponseEntity<?> addTransaction(@PathVariable Long id, @RequestBody Map<String, Object> payload) {
+        if (payload.get("amount") == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Transaction amount is required"));
+        }
+        BigDecimal amount = new BigDecimal(payload.get("amount").toString());
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Transaction amount must be greater than zero"));
+        }
+
         return customerRepository.findById(id).map(customer -> {
-            String type = (String) payload.get("type"); // PAYMENT_RECEIVED, PAYMENT_GIVEN, SALE
-            BigDecimal amount = new BigDecimal(payload.get("amount").toString());
-            String mode = (String) payload.getOrDefault("mode", "UPI");
-            String refNo = (String) payload.getOrDefault("refNo", "");
-            String remarks = (String) payload.getOrDefault("remarks", "");
-            String invoiceNo = (String) payload.get("invoiceNo");
+            String type = Objects.toString(payload.get("type"), "PAYMENT_RECEIVED");
+            String mode = Objects.toString(payload.get("mode"), "UPI");
+            String refNo = Objects.toString(payload.get("refNo"), "");
+            String remarks = Objects.toString(payload.get("remarks"), "");
+            String invoiceNo = payload.get("invoiceNo") != null ? payload.get("invoiceNo").toString() : null;
 
             BigDecimal debit = BigDecimal.ZERO;
             BigDecimal credit = BigDecimal.ZERO;
@@ -108,9 +121,27 @@ public class CustomerController {
             if ("PAYMENT_RECEIVED".equalsIgnoreCase(type)) {
                 credit = amount;
                 customer.setOutstandingBalance(customer.getOutstandingBalance().subtract(amount).max(BigDecimal.ZERO));
+                if ("CASH".equalsIgnoreCase(mode)) {
+                    cashShiftRepository.findTopByCashierIdAndStatusOrderByStartTimeDesc(1L, "OPEN")
+                            .ifPresent(shift -> {
+                                shift.setCashReceived(shift.getCashReceived().add(amount));
+                                shift.setExpectedCash(shift.getExpectedCash().add(amount));
+                                shift.setActualCash(shift.getActualCash().add(amount));
+                                cashShiftRepository.save(shift);
+                            });
+                }
             } else if ("PAYMENT_GIVEN".equalsIgnoreCase(type)) {
                 debit = amount;
                 customer.setOutstandingBalance(customer.getOutstandingBalance().add(amount));
+                if ("CASH".equalsIgnoreCase(mode)) {
+                    cashShiftRepository.findTopByCashierIdAndStatusOrderByStartTimeDesc(1L, "OPEN")
+                            .ifPresent(shift -> {
+                                shift.setCashRefunds(shift.getCashRefunds().add(amount));
+                                shift.setExpectedCash(shift.getExpectedCash().subtract(amount));
+                                shift.setActualCash(shift.getActualCash().subtract(amount));
+                                cashShiftRepository.save(shift);
+                            });
+                }
             } else {
                 debit = amount;
                 customer.setOutstandingBalance(customer.getOutstandingBalance().add(amount));

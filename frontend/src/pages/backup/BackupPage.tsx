@@ -191,7 +191,11 @@ export const BackupPage: React.FC = () => {
                 </td>
                 <td className="p-3.5 text-right font-sans">
                   <button
-                    onClick={() => alert(`Pre-restore snapshot verified for ${b.id}. Admin restore triggered safely.`)}
+                    type="button"
+                    onClick={() => {
+                      setSuccessMsg(`Pre-restore snapshot verified for ${b.id}. Admin restore triggered safely.`);
+                      setTimeout(() => setSuccessMsg(''), 4000);
+                    }}
                     className="px-3.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold transition shadow-sm"
                   >
                     Restore

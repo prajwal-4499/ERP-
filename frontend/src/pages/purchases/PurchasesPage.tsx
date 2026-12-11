@@ -7,9 +7,14 @@ import {
   DollarSign,
   Search,
   ExternalLink,
+  MessageSquare,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import { Supplier, SupplierLedgerEntry, SupplierBill } from '../../types';
 import { api } from '../../services/api';
+import { AddKhataAccountModal } from '../../components/khata/AddKhataAccountModal';
+import { WhatsAppReminderModal, WhatsAppComposerParty } from '../../components/communications/WhatsAppReminderModal';
 
 export const PurchasesPage: React.FC = () => {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -28,9 +33,15 @@ export const PurchasesPage: React.FC = () => {
   const [remarks, setRemarks] = useState('');
   const [attachmentUrl, setAttachmentUrl] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [transactionError, setTransactionError] = useState<string | null>(null);
+  const [showAddKhataModal, setShowAddKhataModal] = useState(false);
+  const [whatsAppComposerParty, setWhatsAppComposerParty] = useState<WhatsAppComposerParty | null>(null);
 
   useEffect(() => {
     loadData();
+    const handler = () => loadData();
+    window.addEventListener('erp:khata-updated', handler);
+    return () => window.removeEventListener('erp:khata-updated', handler);
   }, []);
 
   const loadData = async () => {
@@ -79,9 +90,10 @@ export const PurchasesPage: React.FC = () => {
     e.preventDefault();
     if (!selectedSupplier) return;
     if (amount <= 0) {
-      alert('Please enter a valid amount.');
+      setTransactionError('Please enter a valid positive transaction amount.');
       return;
     }
+    setTransactionError(null);
 
     try {
       setIsSubmitting(true);
@@ -111,7 +123,7 @@ export const PurchasesPage: React.FC = () => {
       const curr = updatedList.find((s) => s.id === selectedSupplier.id);
       if (curr) setSelectedSupplier(curr);
     } catch (err: any) {
-      alert(err?.message || 'Failed to record transaction');
+      setTransactionError(err?.message || 'Failed to record transaction.');
     } finally {
       setIsSubmitting(false);
     }
@@ -130,10 +142,36 @@ export const PurchasesPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="px-4 py-2 rounded-xl bg-red-50 text-[#EF4444] border border-red-200 font-extrabold text-xs">
-          Total Vendor Payables: ₹{suppliers.reduce((s, x) => s + x.outstandingPayable, 0).toLocaleString()}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="px-4 py-2 rounded-xl bg-red-50 text-[#EF4444] border border-red-200 font-extrabold text-xs">
+            Total Vendor Payables: ₹{suppliers.reduce((s, x) => s + x.outstandingPayable, 0).toLocaleString('en-IN')}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddKhataModal(true)}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Add Khata Account</span>
+          </button>
         </div>
       </div>
+
+      {transactionError && (
+        <div className="px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.75} />
+            <span>{transactionError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setTransactionError(null)}
+            className="p-0.5 text-rose-500 hover:text-rose-700"
+          >
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Left Column: Supplier Directory */}
@@ -201,11 +239,33 @@ export const PurchasesPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-red-50/80 border border-red-200 text-right">
-                <div className="text-[10px] font-extrabold text-red-700 uppercase tracking-wider">Outstanding Payable Balance</div>
-                <div className="text-2xl font-black font-mono text-[#EF4444]">
-                  ₹{selectedSupplier.outstandingPayable.toLocaleString()}
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="p-3.5 rounded-xl bg-red-50/80 border border-red-200 text-right">
+                  <div className="text-[10px] font-extrabold text-red-700 uppercase tracking-wider">Outstanding Payable Balance</div>
+                  <div className="text-2xl font-black font-mono text-[#EF4444]">
+                    ₹{selectedSupplier.outstandingPayable.toLocaleString('en-IN')}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWhatsAppComposerParty({
+                      name: selectedSupplier.name,
+                      phone: selectedSupplier.phone,
+                      partyType: 'SUPPLIER',
+                      balance: selectedSupplier.outstandingPayable,
+                      isOverdue: Boolean(
+                        selectedSupplier.dueDate &&
+                          new Date(selectedSupplier.dueDate).getTime() < Date.now() &&
+                          selectedSupplier.outstandingPayable > 0
+                      ),
+                    })
+                  }
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  <span>Send WhatsApp Alert</span>
+                </button>
               </div>
             </div>
 
@@ -475,6 +535,26 @@ export const PurchasesPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      <AddKhataAccountModal
+        isOpen={showAddKhataModal}
+        defaultPartyType="SUPPLIER"
+        onClose={() => setShowAddKhataModal(false)}
+        onSuccess={async (created) => {
+          const sList = await api.getSuppliers();
+          setSuppliers(sList);
+          if (created.partyType === 'SUPPLIER') {
+            const target = sList.find((s) => s.id === created.id) || sList[0];
+            if (target) handleSelectSupplier(target, 0);
+          }
+        }}
+      />
+
+      <WhatsAppReminderModal
+        party={whatsAppComposerParty}
+        source="Khata Ledger"
+        onClose={() => setWhatsAppComposerParty(null)}
+      />
     </div>
   );
 };

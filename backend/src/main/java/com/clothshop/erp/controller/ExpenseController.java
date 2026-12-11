@@ -48,7 +48,7 @@ public class ExpenseController {
         }
 
         AuditLog audit = new AuditLog();
-        audit.setUsername(saved.getCreatedBy() != null ? saved.getCreatedBy() : "cashier");
+        audit.setUsername(saved.getCreatedBy() != null ? String.valueOf(saved.getCreatedBy()) : "cashier");
         audit.setRole("CASHIER");
         audit.setAction("EXPENSE_RECORDED");
         audit.setModule("ACCOUNTING");

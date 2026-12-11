@@ -39,7 +39,8 @@ public class ProductVariant {
     @Column(precision = 10, scale = 2)
     private BigDecimal sellingPrice = BigDecimal.ZERO;
 
-    private Integer stock = 0;
+    @Column(precision = 10, scale = 2)
+    private BigDecimal stock = BigDecimal.ZERO;
 
     @Column(length = 20)
     private String unitType = "PCS"; // PCS, METER
@@ -48,7 +49,8 @@ public class ProductVariant {
 
     private LocalDateTime lastReceivedAt;
 
-    private Integer reorderLevel = 5;
+    @Column(precision = 10, scale = 2)
+    private BigDecimal reorderLevel = BigDecimal.valueOf(5);
 
     private Long branchId = 1L;
 
@@ -83,11 +85,11 @@ public class ProductVariant {
     public BigDecimal getSellingPrice() { return sellingPrice; }
     public void setSellingPrice(BigDecimal sellingPrice) { this.sellingPrice = sellingPrice; }
 
-    public Integer getStock() { return stock; }
-    public void setStock(Integer stock) { this.stock = stock; }
+    public BigDecimal getStock() { return stock; }
+    public void setStock(BigDecimal stock) { this.stock = stock; }
 
-    public Integer getReorderLevel() { return reorderLevel; }
-    public void setReorderLevel(Integer reorderLevel) { this.reorderLevel = reorderLevel; }
+    public BigDecimal getReorderLevel() { return reorderLevel; }
+    public void setReorderLevel(BigDecimal reorderLevel) { this.reorderLevel = reorderLevel; }
 
     public Long getBranchId() { return branchId; }
     public void setBranchId(Long branchId) { this.branchId = branchId; }

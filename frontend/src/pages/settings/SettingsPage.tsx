@@ -111,6 +111,7 @@ export const SettingsPage: React.FC = () => {
 
   // System Policies & Hardware Printing
   const [blockNegativeStock, setBlockNegativeStock] = useState<boolean>(true);
+  const [enableSplitPayment, setEnableSplitPayment] = useState<boolean>(true);
   const [thermalPrinterName, setThermalPrinterName] = useState<string>('');
   const [silentPrinting, setSilentPrinting] = useState<boolean>(true);
   const [storeStateCode, setStoreStateCode] = useState<string>('27');
@@ -155,6 +156,7 @@ export const SettingsPage: React.FC = () => {
     api.getSettings().then((s) => {
       if (s) {
         if (s.blockNegativeStock !== undefined) setBlockNegativeStock(s.blockNegativeStock);
+        setEnableSplitPayment(s.enableSplitPayment !== false);
         if (s.thermalPrinterName) setThermalPrinterName(s.thermalPrinterName);
         if (s.silentPrinting !== undefined) setSilentPrinting(s.silentPrinting);
         if (s.storeStateCode) setStoreStateCode(s.storeStateCode);
@@ -162,9 +164,17 @@ export const SettingsPage: React.FC = () => {
     });
   }, []);
 
+  const handleToggleSplitPayment = async (enabled: boolean) => {
+    setEnableSplitPayment(enabled);
+    await api.updateSettings({ enableSplitPayment: enabled });
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 2500);
+  };
+
   const handleSavePolicies = async () => {
     await api.updateSettings({
       blockNegativeStock,
+      enableSplitPayment,
       thermalPrinterName,
       silentPrinting,
       storeStateCode,
@@ -321,11 +331,17 @@ export const SettingsPage: React.FC = () => {
 
   const handleKeyCapture = (id: string, e: React.KeyboardEvent) => {
     e.preventDefault();
+    e.stopPropagation();
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) {
+      return;
+    }
     let combo = '';
     if (e.ctrlKey) combo += 'Ctrl+';
     if (e.altKey) combo += 'Alt+';
     if (e.shiftKey) combo += 'Shift+';
-    combo += e.key;
+    const normalizedKey =
+      e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+    combo += normalizedKey;
     updateShortcut(id, combo);
     setEditingShortcutId(null);
   };
@@ -471,10 +487,12 @@ export const SettingsPage: React.FC = () => {
                   <input
                     type="text"
                     autoFocus
+                    readOnly
+                    data-shortcut-recorder="true"
                     placeholder="Press keys..."
                     onKeyDown={(e) => handleKeyCapture(s.id, e)}
                     onBlur={() => setEditingShortcutId(null)}
-                    className="px-3 py-1 rounded-lg bg-blue-50 border border-blue-400 text-blue-700 font-mono font-bold text-xs text-center w-28 focus:outline-none ring-2 ring-blue-200 animate-pulse"
+                    className="px-3 py-1 rounded-lg bg-blue-50 border border-blue-400 text-blue-700 font-mono font-bold text-xs text-center w-32 focus:outline-none ring-2 ring-blue-200 animate-pulse"
                   />
                 ) : (
                   <button
@@ -1139,6 +1157,38 @@ export const SettingsPage: React.FC = () => {
                 />
                 <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600" />
               </label>
+            </div>
+
+            {/* Guardrail 2: Enable / Disable Split Payment Mode */}
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="font-bold text-gray-900 flex items-center gap-2">
+                  <span>POS Split Payment Feature (F8)</span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                      enableSplitPayment ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    {enableSplitPayment ? 'ENABLED' : 'DISABLED'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-500 leading-relaxed">
+                  Allow cashiers to split an invoice across Cash, UPI, Card, Cheque, and Khata Credit. Turn off to hide the Split button and disable F8.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleToggleSplitPayment(!enableSplitPayment)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                    enableSplitPayment
+                      ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                  }`}
+                >
+                  {enableSplitPayment ? 'Disable Split' : 'Enable Split'}
+                </button>
+              </div>
             </div>
 
             {/* Hardware: Silent Thermal Printing */}

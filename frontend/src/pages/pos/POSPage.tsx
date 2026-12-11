@@ -18,10 +18,11 @@ import {
   Scissors,
   CheckCircle2,
   Ticket,
+  Clock,
 } from 'lucide-react';
 import { useCartStore } from '../../stores/cartStore';
 import { api } from '../../services/api';
-import { ProductVariant, Customer, Invoice, PaymentMode, StoreCreditNote } from '../../types';
+import { ProductVariant, Customer, Invoice, PaymentMode, StoreCreditNote, SystemSettingsConfig } from '../../types';
 import { BillReviewModal } from '../../components/pos/BillReviewModal';
 import { InvoiceEditPinModal } from '../../components/invoice/InvoiceEditPinModal';
 import { PaymentModal } from '../../components/pos/PaymentModal';
@@ -57,6 +58,10 @@ export const POSPage: React.FC<POSPageProps> = () => {
     getTotals,
     applyCreditNote,
     activeCreditNote,
+    heldBills,
+    holdBill,
+    resumeBill,
+    removeHeldBill,
     setSalesmanName,
     returnRefInvoiceNumber,
     setReturnRefInvoiceNumber,
@@ -82,7 +87,9 @@ export const POSPage: React.FC<POSPageProps> = () => {
   const [selectedSalesman, setSelectedSalesman] = useState<string>(SALES_STAFF[0].name);
 
   // Inline POS notification / validation banner (replaces browser alert())
-  const [posAlert, setPosAlert] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
+  const [posAlert, setPosAlert] = useState<{ type: 'error' | 'warning' | 'success' | 'info'; text: string } | null>(null);
+  const [splitEnabled, setSplitEnabled] = useState<boolean>(true);
+  const [showHeldBillsModal, setShowHeldBillsModal] = useState<boolean>(false);
 
   // Store Credit Note Input
   const [creditNoteInput, setCreditNoteInput] = useState<string>('');
@@ -103,7 +110,18 @@ export const POSPage: React.FC<POSPageProps> = () => {
   const [exchangeReason, setExchangeReason] = useState('Size / Fit Exchange');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const customerSearchRef = useRef<HTMLInputElement>(null);
+  const billDiscountRef = useRef<HTMLInputElement>(null);
   const productListRef = useRef<HTMLDivElement>(null);
+
+  const heldBillsModalRef = useFocusTrap<HTMLDivElement>({
+    isOpen: showHeldBillsModal,
+    onClose: () => {
+      setShowHeldBillsModal(false);
+      searchInputRef.current?.focus();
+    },
+    returnFocusSelector: '#pos-barcode-search',
+  });
 
   const exchangeModalRef = useFocusTrap<HTMLDivElement>({
     isOpen: showExchangeModal,
@@ -133,8 +151,24 @@ export const POSPage: React.FC<POSPageProps> = () => {
     api.getCustomers().then((custs) => {
       setExistingCustomers(custs);
     });
+    api.getSettings().then((s) => {
+      setSplitEnabled(s.enableSplitPayment !== false);
+    });
     setSalesmanName(selectedSalesman);
     searchInputRef.current?.focus();
+
+    const handleSettingsUpdate = (evt: Event) => {
+      const detail = (evt as CustomEvent<SystemSettingsConfig>).detail;
+      if (detail) {
+        const enabled = detail.enableSplitPayment !== false;
+        setSplitEnabled(enabled);
+        if (!enabled) {
+          setPaymentModalMode((prev) => (prev === 'SPLIT' ? null : prev));
+        }
+      }
+    };
+    window.addEventListener('erp:settings-updated', handleSettingsUpdate);
+    return () => window.removeEventListener('erp:settings-updated', handleSettingsUpdate);
   }, []);
 
   // Reset negotiated customTotal whenever cart items or quantities/discounts change
@@ -163,46 +197,110 @@ export const POSPage: React.FC<POSPageProps> = () => {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [items.length]);
 
-  // Global & IPC Event Listeners (F3 Search, F4 Exchange, F5/F6/F8 Payment)
+  // Global & IPC Event Listeners (F2 New Sale, F3 Search, F4 Exchange, F5/F6/F8 Payment, F10 Hold, Alt+C, Alt+D, Ctrl+P)
   useEffect(() => {
-    const handleOpenPayment = (e: Event) => {
-      const customEvt = e as CustomEvent<{ mode: 'CASH' | 'DIGITAL' | 'SPLIT' }>;
-      if (items.length > 0) {
-        setPaymentModalMode(customEvt.detail?.mode || 'CASH');
+    const consumeEvent = (eventName: string, detail?: any) => {
+      try {
+        sessionStorage.removeItem('pos_pending_shortcut');
+      } catch {
+        // ignore
+      }
+      if (eventName === 'pos:open-payment') {
+        const mode = detail?.mode || 'CASH';
+        if (mode === 'SPLIT' && !splitEnabled) {
+          setPosAlert({
+            type: 'warning',
+            text: 'Split payment is currently disabled in Settings -> Guardrails & Billing Modes.',
+          });
+          return;
+        }
+        if (items.length > 0) {
+          setPaymentModalMode(mode);
+        }
+      } else if (eventName === 'pos:focus-search') {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (eventName === 'pos:new-sale') {
+        clearCart();
+        setCustomerNameInput('');
+        setCustomerPhoneInput('');
+        setSelectedCustomer(null);
+        setDiscountValue('');
+        setCustomTotal('');
+        setReturnRefInvoiceNumber('');
+        setPosAlert({ type: 'info', text: 'Started a fresh sale transaction.' });
+        setTimeout(() => {
+          searchInputRef.current?.focus();
+        }, 20);
+      } else if (eventName === 'pos:open-exchange') {
+        setShowExchangeModal(true);
+      } else if (eventName === 'pos:focus-customer') {
+        customerSearchRef.current?.focus();
+        customerSearchRef.current?.select();
+      } else if (eventName === 'pos:focus-discount') {
+        billDiscountRef.current?.focus();
+        billDiscountRef.current?.select();
+      } else if (eventName === 'pos:print-last-invoice') {
+        if (recentInvoices.length > 0) {
+          setReviewInvoice(recentInvoices[0]);
+        } else {
+          setPosAlert({ type: 'warning', text: 'No recent invoices available to reprint.' });
+        }
+      } else if (eventName === 'pos:open-held-bills') {
+        setShowHeldBillsModal(true);
+      } else if (eventName === 'pos:shortcut-notice' && detail?.text) {
+        setPosAlert({ type: detail.type || 'info', text: detail.text });
       }
     };
 
-    const handleFocusSearch = () => {
-      searchInputRef.current?.focus();
-      searchInputRef.current?.select();
-    };
+    try {
+      const pendingRaw = sessionStorage.getItem('pos_pending_shortcut');
+      if (pendingRaw) {
+        const parsed = JSON.parse(pendingRaw);
+        if (parsed?.eventName && Date.now() - (parsed.ts || 0) < 2000) {
+          consumeEvent(parsed.eventName, parsed.detail);
+        } else {
+          sessionStorage.removeItem('pos_pending_shortcut');
+        }
+      }
+    } catch {
+      // ignore
+    }
 
-    const handleOpenExchange = () => {
-      setShowExchangeModal(true);
-    };
+    const handleOpenPayment = (e: Event) =>
+      consumeEvent('pos:open-payment', (e as CustomEvent).detail);
+    const handleFocusSearch = () => consumeEvent('pos:focus-search');
+    const handleNewSale = () => consumeEvent('pos:new-sale');
+    const handleOpenExchange = () => consumeEvent('pos:open-exchange');
+    const handleFocusCustomer = () => consumeEvent('pos:focus-customer');
+    const handleFocusDiscount = () => consumeEvent('pos:focus-discount');
+    const handlePrintLast = () => consumeEvent('pos:print-last-invoice');
+    const handleOpenHeld = () => consumeEvent('pos:open-held-bills');
+    const handleNotice = (e: Event) =>
+      consumeEvent('pos:shortcut-notice', (e as CustomEvent).detail);
 
     window.addEventListener('pos:open-payment', handleOpenPayment);
     window.addEventListener('pos:focus-search', handleFocusSearch);
+    window.addEventListener('pos:new-sale', handleNewSale);
     window.addEventListener('pos:open-exchange', handleOpenExchange);
+    window.addEventListener('pos:focus-customer', handleFocusCustomer);
+    window.addEventListener('pos:focus-discount', handleFocusDiscount);
+    window.addEventListener('pos:print-last-invoice', handlePrintLast);
+    window.addEventListener('pos:open-held-bills', handleOpenHeld);
+    window.addEventListener('pos:shortcut-notice', handleNotice);
 
     return () => {
       window.removeEventListener('pos:open-payment', handleOpenPayment);
       window.removeEventListener('pos:focus-search', handleFocusSearch);
+      window.removeEventListener('pos:new-sale', handleNewSale);
       window.removeEventListener('pos:open-exchange', handleOpenExchange);
+      window.removeEventListener('pos:focus-customer', handleFocusCustomer);
+      window.removeEventListener('pos:focus-discount', handleFocusDiscount);
+      window.removeEventListener('pos:print-last-invoice', handlePrintLast);
+      window.removeEventListener('pos:open-held-bills', handleOpenHeld);
+      window.removeEventListener('pos:shortcut-notice', handleNotice);
     };
-  }, [items.length]);
-
-  // F4 Global Shortcut Listener for Exchange Mode
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'F4') {
-        e.preventDefault();
-        setShowExchangeModal((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [items.length, recentInvoices, splitEnabled, clearCart, setReturnRefInvoiceNumber]);
 
   // Filter products for the left panel
   const filteredVariants = allVariants.filter((v) => {
@@ -529,6 +627,24 @@ export const POSPage: React.FC<POSPageProps> = () => {
             <span>Exchange / Return (F4)</span>
           </button>
 
+          {/* Held Bills Button (F10) */}
+          <button
+            type="button"
+            onClick={() => {
+              if (items.length > 0) {
+                holdBill();
+                setPosAlert({ type: 'success', text: 'Current cart parked in Held Bills queue.' });
+              } else {
+                setShowHeldBillsModal(true);
+              }
+            }}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs border border-amber-200 shadow-2xs transition"
+            title="Park current cart or recall held bills (F10)"
+          >
+            <Clock className="w-3.5 h-3.5 text-amber-600" />
+            <span>{items.length > 0 ? 'Hold Bill (F10)' : `Held (${heldBills.length}) (F10)`}</span>
+          </button>
+
           {/* Recent Invoices Button */}
           <button
             type="button"
@@ -549,6 +665,8 @@ export const POSPage: React.FC<POSPageProps> = () => {
               ? 'bg-rose-50 border-rose-200 text-rose-700'
               : posAlert.type === 'warning'
               ? 'bg-amber-50 border-amber-200 text-amber-800'
+              : posAlert.type === 'info'
+              ? 'bg-blue-50 border-blue-200 text-blue-800'
               : 'bg-emerald-50 border-emerald-200 text-emerald-800'
           }`}
         >
@@ -715,8 +833,10 @@ export const POSPage: React.FC<POSPageProps> = () => {
               <div className="relative">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
+                    id="pos-customer-search"
+                    ref={customerSearchRef}
                     type="text"
-                    placeholder="Search / Customer name (optional)"
+                    placeholder="Search / Customer name (Alt+C)"
                     value={customerNameInput}
                     onChange={(e) => {
                       setCustomerNameInput(e.target.value);
@@ -1078,6 +1198,8 @@ export const POSPage: React.FC<POSPageProps> = () => {
                 <option value="%">%</option>
               </select>
               <input
+                id="pos-bill-discount"
+                ref={billDiscountRef}
                 type="number"
                 placeholder="0.00"
                 value={discountValue}
@@ -1129,7 +1251,7 @@ export const POSPage: React.FC<POSPageProps> = () => {
           </div>
 
           {/* Quick Payment Settlement Hotkeys */}
-          <div className="grid grid-cols-3 gap-2 pt-2">
+          <div className={`grid ${splitEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2 pt-2`}>
             <button
               type="button"
               disabled={items.length === 0}
@@ -1150,16 +1272,18 @@ export const POSPage: React.FC<POSPageProps> = () => {
               <Receipt className="w-4 h-4 text-blue-600" />
               <span>UPI / QR (F6)</span>
             </button>
-            <button
-              type="button"
-              disabled={items.length === 0}
-              onClick={() => setPaymentModalMode('SPLIT')}
-              className="py-2.5 px-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-bold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-40"
-              title="Split Tender (F8)"
-            >
-              <Ticket className="w-4 h-4 text-purple-600" />
-              <span>Split (F8)</span>
-            </button>
+            {splitEnabled && (
+              <button
+                type="button"
+                disabled={items.length === 0}
+                onClick={() => setPaymentModalMode('SPLIT')}
+                className="py-2.5 px-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-bold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-40"
+                title="Split Tender (F8)"
+              >
+                <Ticket className="w-4 h-4 text-purple-600" />
+                <span>Split (F8)</span>
+              </button>
+            )}
           </div>
 
           {/* Complete Sale Button */}
@@ -1189,6 +1313,9 @@ export const POSPage: React.FC<POSPageProps> = () => {
       {paymentModalMode && (
         <PaymentModal
           initialMode={paymentModalMode}
+          overrideGrandTotal={customTotal !== '' && !isNaN(Number(customTotal)) ? Number(customTotal) : undefined}
+          customerNameFallback={customerNameInput}
+          customerPhoneFallback={customerPhoneInput}
           onClose={() => {
             setPaymentModalMode(null);
             searchInputRef.current?.focus();
@@ -1413,6 +1540,79 @@ export const POSPage: React.FC<POSPageProps> = () => {
                       >
                         <Lock className="w-3.5 h-3.5" />
                         <span>Edit (PIN)</span>
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Held Bills Recall Modal (F10) */}
+      {showHeldBillsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div
+            ref={heldBillsModalRef}
+            className="bg-white rounded-3xl border border-gray-200 shadow-2xl w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden"
+          >
+            <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-amber-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
+                  <Clock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-extrabold text-base text-gray-900">Held Bills Queue ({heldBills.length})</h2>
+                  <p className="text-xs text-gray-500">Resume a parked sale or discard unused bills</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHeldBillsModal(false)}
+                className="p-1.5 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {heldBills.length === 0 ? (
+                <div className="text-center py-8 text-xs text-gray-400">
+                  No parked bills in queue. Add items to cart and press F10 to hold a bill.
+                </div>
+              ) : (
+                heldBills.map((hb) => (
+                  <div
+                    key={hb.id}
+                    className="p-4 rounded-2xl bg-gray-50 border border-gray-200 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="font-bold text-xs text-gray-900">
+                        {hb.customerName || 'Walk-in Customer'} • {hb.items.length} item(s)
+                      </div>
+                      <div className="text-[11px] text-gray-500 font-mono mt-0.5">
+                        Held at {hb.heldAt}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resumeBill(hb.id);
+                          setShowHeldBillsModal(false);
+                          setPosAlert({ type: 'success', text: 'Resumed held bill into POS cart.' });
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+                      >
+                        Resume
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeHeldBill(hb.id)}
+                        className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border border-gray-200 text-xs font-bold"
+                      >
+                        Remove
                       </button>
                     </div>
                   </div>

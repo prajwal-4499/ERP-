@@ -270,6 +270,7 @@ let mockCommunicationLogs: CommunicationLog[] = loadStorage('comm_logs', default
 
 let mockSettings: SystemSettingsConfig = loadStorage('settings', {
   blockNegativeStock: false,
+  enableSplitPayment: true,
   defaultGstRate: 5.0,
   cgstRate: 2.5,
   sgstRate: 2.5,
@@ -298,12 +299,28 @@ function persistAll() {
 
 export const api = {
   // Settings
-  getSettings: async (): Promise<SystemSettingsConfig> => ({ ...mockSettings }),
+  getSettings: async (): Promise<SystemSettingsConfig> => ({
+    ...mockSettings,
+    enableSplitPayment: mockSettings.enableSplitPayment !== false,
+  }),
   updateSettings: async (settings: Partial<SystemSettingsConfig>): Promise<SystemSettingsConfig> => {
     Object.assign(mockSettings, settings);
     saveStorage('settings', mockSettings);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('erp:settings-updated', {
+          detail: {
+            ...mockSettings,
+            enableSplitPayment: mockSettings.enableSplitPayment !== false,
+          },
+        })
+      );
+    }
     api.addAuditLog('SETTINGS_UPDATE', 'SETTINGS', 'CONFIG', 'Updated system preferences and rules');
-    return { ...mockSettings };
+    return {
+      ...mockSettings,
+      enableSplitPayment: mockSettings.enableSplitPayment !== false,
+    };
   },
 
   // Products & Variants
@@ -422,10 +439,20 @@ export const api = {
     const assignedCustomerPhone = targetCust ? targetCust.phone : invoiceData.customerPhone;
 
     // Check Credit Limit across full Credit sale and Split Credit portions
-    const creditPortion =
-      invoiceData.paymentMode === 'CREDIT'
-        ? (invoiceData.grandTotal || 0)
-        : (invoiceData.splitDetails?.credit || 0);
+    if (invoiceData.paymentMode === 'SPLIT' && invoiceData.splitDetails) {
+      const splitVals = Object.values(invoiceData.splitDetails).map((v) => Number(v) || 0);
+      if (splitVals.some((v) => v < 0)) {
+        throw new Error('Split payment tender amounts cannot be negative.');
+      }
+    }
+
+    const creditPortion = Number(
+      (
+        invoiceData.paymentMode === 'CREDIT'
+          ? (invoiceData.grandTotal || 0)
+          : (invoiceData.splitDetails?.credit || 0)
+      ).toFixed(2)
+    );
 
     if (creditPortion > 0) {
       if (!targetCust) {
@@ -592,9 +619,11 @@ export const api = {
     }
 
     // 4. Customer Khata Ledger Entry
-    const creditAmount = newInv.paymentMode === 'CREDIT' ? finalBalance : (newInv.splitDetails?.credit || 0);
+    const creditAmount = Number(
+      (newInv.paymentMode === 'CREDIT' ? finalBalance : (newInv.splitDetails?.credit || 0)).toFixed(2)
+    );
     if (targetCust && creditAmount > 0) {
-      targetCust.outstandingBalance += creditAmount;
+      targetCust.outstandingBalance = Number((targetCust.outstandingBalance + creditAmount).toFixed(2));
       mockCustomerLedger.unshift({
         id: Date.now(),
         customerId: targetCust.id,
@@ -614,17 +643,20 @@ export const api = {
     }
 
     // 5. Cash Shift Drawer Update (Supports both CASH mode and SPLIT cash portions)
-    const cashPortion =
-      newInv.paymentMode === 'CASH'
-        ? newInv.paidAmount
-        : newInv.paymentMode === 'SPLIT'
-        ? newInv.splitDetails?.cash || 0
-        : 0;
+    const cashPortion = Number(
+      (
+        newInv.paymentMode === 'CASH'
+          ? newInv.paidAmount
+          : newInv.paymentMode === 'SPLIT'
+          ? newInv.splitDetails?.cash || 0
+          : 0
+      ).toFixed(2)
+    );
 
     if (cashPortion > 0) {
-      mockCashShift.cashSales += cashPortion;
-      mockCashShift.expectedCash += cashPortion;
-      mockCashShift.actualCash += cashPortion;
+      mockCashShift.cashSales = Number((mockCashShift.cashSales + cashPortion).toFixed(2));
+      mockCashShift.expectedCash = Number((mockCashShift.expectedCash + cashPortion).toFixed(2));
+      mockCashShift.actualCash = Number((mockCashShift.actualCash + cashPortion).toFixed(2));
     }
 
     persistAll();

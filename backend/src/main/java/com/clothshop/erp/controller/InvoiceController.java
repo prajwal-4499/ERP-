@@ -141,6 +141,14 @@ public class InvoiceController {
                     ? invoice.getBalanceAmount()
                     : (invoice.getGrandTotal() != null ? invoice.getGrandTotal() : BigDecimal.ZERO);
         } else if ("SPLIT".equalsIgnoreCase(invoice.getPaymentMode())) {
+            if (invoice.getSplitCashAmount() != null && invoice.getSplitCashAmount().compareTo(BigDecimal.ZERO) < 0) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("error", "Split cash tender amount cannot be negative"));
+            }
+            if (invoice.getSplitCreditAmount() != null && invoice.getSplitCreditAmount().compareTo(BigDecimal.ZERO) < 0) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("error", "Split credit tender amount cannot be negative"));
+            }
             if (invoice.getSplitCreditAmount() != null) {
                 creditPortion = invoice.getSplitCreditAmount();
             } else if (invoice.getBalanceAmount() != null) {

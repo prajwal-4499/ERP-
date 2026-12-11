@@ -1,7 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useShortcutStore } from '../../stores/shortcutStore';
 import { useCartStore } from '../../stores/cartStore';
 import { useAuthStore } from '../../stores/authStore';
+import { api } from '../../services/api';
+import { SystemSettingsConfig } from '../../types';
 
 interface GlobalShortcutListenerProps {
   onOpenPaymentModal?: (mode: 'CASH' | 'DIGITAL' | 'SPLIT') => void;
@@ -9,6 +11,43 @@ interface GlobalShortcutListenerProps {
   onOpenHoldBills?: () => void;
   onOpenExchange?: () => void;
   onNavigate?: (tab: string) => void;
+}
+
+function matchesKeyCombo(e: KeyboardEvent, combo: string): boolean {
+  if (!combo) return false;
+  const parts = combo
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return false;
+
+  const needCtrl = parts.some((p) => p.toLowerCase() === 'ctrl' || p.toLowerCase() === 'control');
+  const needAlt = parts.some((p) => p.toLowerCase() === 'alt');
+  const needShift = parts.some((p) => p.toLowerCase() === 'shift');
+
+  if (e.ctrlKey !== needCtrl || e.altKey !== needAlt || e.shiftKey !== needShift) {
+    return false;
+  }
+
+  const keyToken = parts[parts.length - 1];
+  const pressedKey = e.key || '';
+
+  if (keyToken.toLowerCase() === 'esc' || keyToken.toLowerCase() === 'escape') {
+    return pressedKey === 'Escape' || pressedKey === 'Esc';
+  }
+  return pressedKey.toLowerCase() === keyToken.toLowerCase();
+}
+
+function dispatchPosAction(eventName: string, detail?: unknown) {
+  try {
+    sessionStorage.setItem('pos_pending_shortcut', JSON.stringify({ eventName, detail, ts: Date.now() }));
+  } catch {
+    // Ignore storage errors
+  }
+  window.dispatchEvent(new CustomEvent(eventName, detail !== undefined ? { detail } : undefined));
+  setTimeout(() => {
+    window.dispatchEvent(new CustomEvent(eventName, detail !== undefined ? { detail } : undefined));
+  }, 60);
 }
 
 export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = ({
@@ -21,44 +60,52 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = ({
   const { shortcuts } = useShortcutStore();
   const { clearCart, holdBill, items } = useCartStore();
   const { isAuthenticated, user, hasPermission } = useAuthStore();
+  const [splitEnabled, setSplitEnabled] = useState<boolean>(true);
+
+  useEffect(() => {
+    api.getSettings().then((s) => {
+      setSplitEnabled(s.enableSplitPayment !== false);
+    });
+    const handler = (evt: Event) => {
+      const detail = (evt as CustomEvent<SystemSettingsConfig>).detail;
+      if (detail) {
+        setSplitEnabled(detail.enableSplitPayment !== false);
+      }
+    };
+    window.addEventListener('erp:settings-updated', handler);
+    return () => window.removeEventListener('erp:settings-updated', handler);
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // 1. Never intercept shortcuts if user is not authenticated or logged out
-      if (!isAuthenticated || !user) return;
+      // 1. Never intercept shortcuts if user is not authenticated or while holding key down
+      if (!isAuthenticated || !user || e.repeat) return;
 
-      // 2. Check if user is typing in standard textarea/input or if a modal dialog is currently active
-      const isInput =
-        document.activeElement instanceof HTMLInputElement ||
-        document.activeElement instanceof HTMLTextAreaElement;
-
-      const isModalOpen = Boolean(document.querySelector('.fixed.inset-0'));
-
-      // If a modal is open, avoid hijacking function keys or payments
-      if (isModalOpen && e.key !== 'Escape') {
+      // Never intercept while capturing a shortcut rebinding in Settings
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl?.getAttribute('data-shortcut-recorder') === 'true') {
         return;
       }
 
-      // Find matching shortcut
-      const keyStr = e.key;
-      const isCtrl = e.ctrlKey;
-      const isAlt = e.altKey;
+      // 2. Check if user is typing in standard textarea/input or if a visible modal dialog is active
+      const isInput =
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        activeEl instanceof HTMLSelectElement;
 
-      const matched = shortcuts.find((s) => {
-        if (s.keyCombo === 'Escape' && keyStr === 'Escape') return true;
-        if (s.keyCombo === 'F2' && keyStr === 'F2') return true;
-        if (s.keyCombo === 'F3' && keyStr === 'F3') return true;
-        if (s.keyCombo === 'F4' && keyStr === 'F4') return true;
-        if (s.keyCombo === 'F5' && keyStr === 'F5') return true;
-        if (s.keyCombo === 'F6' && keyStr === 'F6') return true;
-        if (s.keyCombo === 'F8' && keyStr === 'F8') return true;
-        if (s.keyCombo === 'F10' && keyStr === 'F10') return true;
-        if (s.keyCombo === 'Alt+C' && isAlt && keyStr.toLowerCase() === 'c') return true;
-        if (s.keyCombo === 'Alt+D' && isAlt && keyStr.toLowerCase() === 'd') return true;
-        if (s.keyCombo === 'Ctrl+P' && isCtrl && keyStr.toLowerCase() === 'p') return true;
-        return false;
+      const isModalOpen = Array.from(document.querySelectorAll('.fixed.inset-0')).some((el) => {
+        if (!(el instanceof HTMLElement)) return false;
+        if (el.hasAttribute('data-non-modal')) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
       });
 
+      // If a modal is open, let the modal focus trap handle keys (including Escape)
+      if (isModalOpen) {
+        return;
+      }
+
+      const matched = shortcuts.find((s) => matchesKeyCombo(e, s.keyCombo));
       if (!matched) return;
 
       // 3. RBAC Enforcement on POS actions
@@ -71,79 +118,143 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = ({
         'SPLIT_PAYMENT',
         'HOLD_BILL',
         'CLEAR_CART',
+        'CUSTOMER_SEARCH',
+        'APPLY_DISCOUNT',
       ].includes(matched.action);
 
       if (isPosAction && !hasPermission('pos')) {
-        return; // Deny POS shortcuts for unauthorized roles (e.g. Tailor, Accountant)
+        return;
       }
 
-      // 4. Execute Action safely
+      // 4. Execute Action cleanly in capture phase so browser F3/F5/F10/Ctrl+P never steal focus
       switch (matched.action) {
         case 'NEW_SALE':
           e.preventDefault();
-          clearCart();
+          e.stopPropagation();
           onNavigate?.('pos');
-          setTimeout(() => {
-            window.dispatchEvent(new CustomEvent('pos:focus-search'));
-          }, 50);
+          if (items.length === 0) {
+            dispatchPosAction('pos:focus-search');
+          } else {
+            dispatchPosAction('pos:new-sale');
+          }
           break;
 
         case 'SEARCH_PRODUCT':
           e.preventDefault();
+          e.stopPropagation();
           onNavigate?.('pos');
-          setTimeout(() => {
-            window.dispatchEvent(new CustomEvent('pos:focus-search'));
-            onFocusSearch?.();
-          }, 50);
+          dispatchPosAction('pos:focus-search');
+          onFocusSearch?.();
           break;
 
         case 'EXCHANGE_MODE':
           e.preventDefault();
+          e.stopPropagation();
           onNavigate?.('pos');
-          window.dispatchEvent(new CustomEvent('pos:open-exchange'));
+          dispatchPosAction('pos:open-exchange');
           onOpenExchange?.();
           break;
 
         case 'CASH_PAYMENT':
           e.preventDefault();
+          e.stopPropagation();
           onNavigate?.('pos');
           if (items.length > 0) {
-            window.dispatchEvent(new CustomEvent('pos:open-payment', { detail: { mode: 'CASH' } }));
+            dispatchPosAction('pos:open-payment', { mode: 'CASH' });
             onOpenPaymentModal?.('CASH');
+          } else {
+            dispatchPosAction('pos:shortcut-notice', {
+              type: 'warning',
+              text: 'Add at least 1 product to the cart before opening Cash Payment.',
+            });
           }
           break;
 
         case 'DIGITAL_PAYMENT':
           e.preventDefault();
+          e.stopPropagation();
           onNavigate?.('pos');
           if (items.length > 0) {
-            window.dispatchEvent(new CustomEvent('pos:open-payment', { detail: { mode: 'DIGITAL' } }));
+            dispatchPosAction('pos:open-payment', { mode: 'DIGITAL' });
             onOpenPaymentModal?.('DIGITAL');
+          } else {
+            dispatchPosAction('pos:shortcut-notice', {
+              type: 'warning',
+              text: 'Add at least 1 product to the cart before opening UPI / QR Payment.',
+            });
           }
           break;
 
         case 'SPLIT_PAYMENT':
           e.preventDefault();
+          e.stopPropagation();
           onNavigate?.('pos');
+          if (!splitEnabled) {
+            dispatchPosAction('pos:shortcut-notice', {
+              type: 'warning',
+              text: 'Split payment is disabled. Enable it under Settings -> Guardrails & Billing Modes.',
+            });
+            break;
+          }
           if (items.length > 0) {
-            window.dispatchEvent(new CustomEvent('pos:open-payment', { detail: { mode: 'SPLIT' } }));
+            dispatchPosAction('pos:open-payment', { mode: 'SPLIT' });
             onOpenPaymentModal?.('SPLIT');
+          } else {
+            dispatchPosAction('pos:shortcut-notice', {
+              type: 'warning',
+              text: 'Add at least 1 product to the cart before opening Split Settlement.',
+            });
           }
           break;
 
         case 'HOLD_BILL':
           e.preventDefault();
+          e.stopPropagation();
+          onNavigate?.('pos');
           if (items.length > 0) {
             holdBill();
+            dispatchPosAction('pos:shortcut-notice', {
+              type: 'success',
+              text: 'Current cart parked in Held Bills queue. Press F10 again to recall.',
+            });
           } else {
+            dispatchPosAction('pos:open-held-bills');
             onOpenHoldBills?.();
           }
           break;
 
+        case 'CUSTOMER_SEARCH':
+          e.preventDefault();
+          e.stopPropagation();
+          onNavigate?.('pos');
+          dispatchPosAction('pos:focus-customer');
+          break;
+
+        case 'APPLY_DISCOUNT':
+          e.preventDefault();
+          e.stopPropagation();
+          onNavigate?.('pos');
+          dispatchPosAction('pos:focus-discount');
+          break;
+
+        case 'PRINT_INVOICE':
+          e.preventDefault();
+          e.stopPropagation();
+          onNavigate?.('pos');
+          dispatchPosAction('pos:print-last-invoice');
+          break;
+
         case 'CLEAR_CART':
-          if (!isInput) {
+          if (isInput) {
+            e.preventDefault();
+            activeEl?.blur();
+          } else if (items.length > 0) {
             e.preventDefault();
             clearCart();
+            dispatchPosAction('pos:shortcut-notice', {
+              type: 'info',
+              text: 'Cart cleared.',
+            });
           }
           break;
 
@@ -152,8 +263,8 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = ({
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [
     shortcuts,
     items,
@@ -162,6 +273,7 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = ({
     isAuthenticated,
     user,
     hasPermission,
+    splitEnabled,
     onOpenPaymentModal,
     onFocusSearch,
     onOpenExchange,

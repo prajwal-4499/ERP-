@@ -65,6 +65,53 @@ Thank you! Visit again!
 }
 
 /**
+ * Build an NPCI-compliant UPI deep-link URI for scannable payment QR codes
+ * (compatible with PhonePe, Google Pay, Paytm, BHIM, and banking apps).
+ */
+export function buildUpiPaymentUri(
+  upiId: string,
+  payeeName: string,
+  amount?: number,
+  note: string = 'POS Bill Payment'
+): string {
+  const cleanUpi = upiId.trim();
+  const cleanPayee = (payeeName || 'Merchant').trim();
+  const cleanNote = (note || 'POS Bill Payment').trim();
+  const parts = [
+    `pa=${cleanUpi}`,
+    `pn=${encodeURIComponent(cleanPayee)}`,
+    'cu=INR',
+    `tn=${encodeURIComponent(cleanNote)}`,
+  ];
+  if (amount !== undefined && Number(amount) > 0) {
+    parts.push(`am=${Number(amount).toFixed(2)}`);
+  }
+  return `upi://pay?${parts.join('&')}`;
+}
+
+/**
+ * Generate a real scannable NPCI UPI QR Code Data URL for POS payments.
+ */
+export async function generateUpiQrDataUrl(
+  upiId: string,
+  payeeName: string,
+  amount?: number,
+  note: string = 'POS Bill Payment'
+): Promise<string> {
+  if (!upiId || !upiId.trim()) return '';
+  const upiUri = buildUpiPaymentUri(upiId, payeeName, amount, note);
+  return await QRCode.toDataURL(upiUri, {
+    width: 240,
+    margin: 1,
+    color: {
+      dark: '#0f172a',
+      light: '#ffffff',
+    },
+    errorCorrectionLevel: 'M',
+  });
+}
+
+/**
  * Generate a unique QR Code Data URL for an invoice.
  * Encodes legible digital text receipt for immediate display on all scanners.
  */

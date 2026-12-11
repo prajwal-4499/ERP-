@@ -22,12 +22,45 @@ export const defaultShortcuts: ShortcutConfig[] = [
   { id: 'quick_print', action: 'PRINT_INVOICE', label: 'Print Last Invoice', keyCombo: 'Ctrl+P', description: 'Reprint previous receipt on thermal printer', category: 'GLOBAL' },
 ];
 
+const SHORTCUT_STORAGE_KEY = 'cloth_shop_erp_shortcuts';
+
+function loadShortcuts(): ShortcutConfig[] {
+  try {
+    const raw = localStorage.getItem(SHORTCUT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return defaultShortcuts.map((def) => {
+          const saved = parsed.find((item: ShortcutConfig) => item?.id === def.id);
+          return saved && saved.keyCombo ? { ...def, keyCombo: saved.keyCombo } : def;
+        });
+      }
+    }
+  } catch (e) {
+    console.warn('Failed loading shortcuts from storage', e);
+  }
+  return defaultShortcuts;
+}
+
 export const useShortcutStore = create<ShortcutState>((set, get) => ({
-  shortcuts: defaultShortcuts,
+  shortcuts: loadShortcuts(),
   updateShortcut: (id, newKeyCombo) =>
-    set((state) => ({
-      shortcuts: state.shortcuts.map((s) => (s.id === id ? { ...s, keyCombo: newKeyCombo } : s)),
-    })),
-  resetDefaults: () => set({ shortcuts: defaultShortcuts }),
+    set((state) => {
+      const updated = state.shortcuts.map((s) => (s.id === id ? { ...s, keyCombo: newKeyCombo } : s));
+      try {
+        localStorage.setItem(SHORTCUT_STORAGE_KEY, JSON.stringify(updated));
+      } catch (e) {
+        console.warn('Failed saving shortcuts', e);
+      }
+      return { shortcuts: updated };
+    }),
+  resetDefaults: () => {
+    try {
+      localStorage.removeItem(SHORTCUT_STORAGE_KEY);
+    } catch (e) {
+      console.warn('Failed clearing shortcut storage', e);
+    }
+    set({ shortcuts: defaultShortcuts });
+  },
   getCombo: (id) => get().shortcuts.find((s) => s.id === id)?.keyCombo || '',
 }));

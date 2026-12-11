@@ -51,6 +51,20 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const { shortcuts } = useShortcutStore();
   const [showUserSwitchModal, setShowUserSwitchModal] = useState(false);
   const [selectedUserIndex, setSelectedUserIndex] = useState(0);
+  const [splitEnabled, setSplitEnabled] = useState(true);
+
+  React.useEffect(() => {
+    api.getSettings().then((s) => setSplitEnabled(s.enableSplitPayment !== false));
+    const handler = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ enableSplitPayment?: boolean }>).detail;
+      if (detail) setSplitEnabled(detail.enableSplitPayment !== false);
+    };
+    window.addEventListener('erp:settings-updated', handler);
+    return () => window.removeEventListener('erp:settings-updated', handler);
+  }, []);
+
+  const getHotkey = (id: string, fallback: string) =>
+    shortcuts.find((s) => s.id === id)?.keyCombo || fallback;
 
   // Global Unsaved POS Cart Guard on window close
   React.useEffect(() => {
@@ -400,31 +414,33 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           <div className="flex items-center gap-3 overflow-x-auto py-0.5">
             <span className="text-slate-500 font-bold uppercase tracking-wider text-[10px] hidden md:inline">Hotkeys:</span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-sky-400 font-bold border border-slate-700 shadow-xs">F2</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-sky-400 font-bold border border-slate-700 shadow-xs">{getHotkey('new_sale', 'F2')}</kbd>
               <span className="text-slate-300">New Sale</span>
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-sky-400 font-bold border border-slate-700 shadow-xs">F3</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-sky-400 font-bold border border-slate-700 shadow-xs">{getHotkey('search_product', 'F3')}</kbd>
               <span className="text-slate-300">Search</span>
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 font-bold border border-purple-800 shadow-xs">F4</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 font-bold border border-purple-800 shadow-xs">{getHotkey('exchange_mode', 'F4')}</kbd>
               <span className="text-slate-300">Exchange</span>
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 font-bold border border-emerald-800 shadow-xs">F5</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 font-bold border border-emerald-800 shadow-xs">{getHotkey('cash_payment', 'F5')}</kbd>
               <span className="text-slate-300">Cash</span>
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-blue-950 text-blue-300 font-bold border border-blue-800 shadow-xs">F6</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-blue-950 text-blue-300 font-bold border border-blue-800 shadow-xs">{getHotkey('digital_payment', 'F6')}</kbd>
               <span className="text-slate-300">UPI</span>
             </span>
+            {splitEnabled && (
+              <span className="flex items-center gap-1">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold border border-slate-700 shadow-xs">{getHotkey('split_payment', 'F8')}</kbd>
+                <span className="text-slate-300">Split</span>
+              </span>
+            )}
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold border border-slate-700 shadow-xs">F8</kbd>
-              <span className="text-slate-300">Split</span>
-            </span>
-            <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold border border-slate-700 shadow-xs">F10</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold border border-slate-700 shadow-xs">{getHotkey('hold_bill', 'F10')}</kbd>
               <span className="text-slate-300">Hold</span>
             </span>
             <span className="flex items-center gap-1">
@@ -432,7 +448,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
               <span className="text-slate-300">Navigate</span>
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-rose-400 font-bold border border-slate-700 shadow-xs">Esc</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-rose-400 font-bold border border-slate-700 shadow-xs">{getHotkey('clear_cart', 'Esc')}</kbd>
               <span className="text-slate-300">Close</span>
             </span>
           </div>

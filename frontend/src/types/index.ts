@@ -201,6 +201,7 @@ export interface StoreCreditNote {
 
 export interface SystemSettingsConfig {
   blockNegativeStock: boolean;
+  enableSplitPayment?: boolean;
   defaultGstRate: number;
   cgstRate: number;
   sgstRate: number;

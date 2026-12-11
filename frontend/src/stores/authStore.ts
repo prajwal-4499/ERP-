@@ -455,7 +455,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   updateActiveStore: (updatedFields: Partial<StoreProfile>) => {
     const current = get().activeStore;
     const merged: StoreProfile = { ...current, ...updatedFields };
-    const allStores = get().registeredStores.map((s) => (s.id === merged.id ? merged : s));
+    const existingStores = get().registeredStores;
+    const found = existingStores.some((s) => s.id === merged.id);
+    const allStores = found
+      ? existingStores.map((s) => (s.id === merged.id ? merged : s))
+      : [merged, ...existingStores];
     try {
       localStorage.setItem('cloth_shop_erp_active_store', JSON.stringify(merged));
       localStorage.setItem('cloth_shop_erp_stores', JSON.stringify(allStores));
